@@ -32,6 +32,9 @@ PALETTES: dict[str, dict[str, str]] = {
 def motif_de(texte: str, graine: int) -> tuple[str, str]:
     """Choisit (type de décor, palette) d'après le contenu, stable par
     graine : le film respire avec le sujet."""
+    from . import config
+    cfg = config.charger()
+    pays_nom = cfg.get("pays_nom", "").lower()
     t = (texte or "").lower()
     if any(m in t for m in ("espace", "cosmos", "étoile", "etoile", "ia ",
                             "intelligence", "donnée", "data", "algorithme",
@@ -48,8 +51,9 @@ def motif_de(texte: str, graine: int) -> tuple[str, str]:
         type_ = "ville"
     else:
         type_ = "abstrait"
-    if any(mot in t for mot in ("algér", "alger", "kasbah", "atlas", "sahara", "résistance", "resistance")):
-        return ("montagne" if any(mot in t for mot in ("atlas", "sahara", "montagne")) else "ville"), "algerie"
+    if pays_nom and pays_nom in t:
+        palette = "algerie" if "alger" in pays_nom else "nuit"
+        return ("montagne" if any(mot in t for mot in ("montagne", "atlas", "sahara")) else "ville"), palette
     palette = list(PALETTES)[graine % len(PALETTES)]
     return type_, palette
 

@@ -1,4 +1,4 @@
-"""Serveur local DZ-STAR-IA : profil, mémoire, missions Agnes, SSE et export."""
+"""Serveur local STAR-IA : configuration, profil, missions Agnes, SSE et export."""
 from __future__ import annotations
 
 import asyncio
@@ -12,10 +12,10 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, fleet, leecher, maitre, medias, memoire, rendu, scenes
+from . import agents, config, fleet, leecher, maitre, medias, rendu, scenes
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-app = FastAPI(title="DZ-STAR-IA")
+app = FastAPI(title="STAR-IA")
 
 MISSIONS: dict[int, maitre.Mission] = {}
 TACHES: dict[int, asyncio.Task] = {}
@@ -58,7 +58,10 @@ class DemandeMission(BaseModel):
 
 
 class DemandeProfil(BaseModel):
-    prenom: str
+    prenom: str = ""
+    pays_cle: str = ""
+    but_llm: str = ""
+    langue: str = "fr"
 
 
 class DemandeObservation(BaseModel):
@@ -90,20 +93,34 @@ class DemandeReecriture(BaseModel):
     consignes: str
 
 
+class DemandePhrase(BaseModel):
+    cle: str
+    valeur: str
+
+
+class DemandePrompt(BaseModel):
+    cle: str
+    valeur: str
+
+
 @app.on_event("startup")
 async def demarrage() -> None:
     medias.initialiser()
     n = fleet.FLOTTE.charger()
+    cfg = config.charger()
     if n:
         origine = fleet.FLOTTE.origine or "cles.json ou environnement"
         await BUS.publier({"type": "systeme",
-                           "texte": f"DZ-STAR-IA armé — {n} clé(s) API "
+                           "texte": f"STAR-IA armé — {n} clé(s) API "
                            f"détectée(s) ({origine}). Production réelle.",
                            "cles": n})
     else:
         await BUS.publier({"type": "alerte",
                            "texte": "Aucune clé API : colle tes clés dans le cadre "
                            "« Clés API Agnes », ou remplis cles.json."})
+    if not cfg.get("config_complete"):
+        await BUS.publier({"type": "config_requise",
+                           "texte": "Configuration initiale requise."})
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -131,6 +148,48 @@ app.mount("/assets", StaticFiles(directory=str(WEB / "assets"),
                                  check_dir=False), name="assets")
 
 
+# ————— configuration —————
+@app.get("/api/config")
+async def get_config() -> JSONResponse:
+    return JSONResponse(config.get_config_publique())
+
+
+@app.get("/api/admin/config")
+async def get_admin_config() -> JSONResponse:
+    return JSONResponse(config.get_admin_config())
+
+
+@app.post("/api/config/profil")
+async def mettre_a_jour_profil(d: DemandeProfil) -> JSONResponse:
+    data = config.mettre_a_jour_profil(
+        prenom=d.prenom, pays_cle=d.pays_cle,
+        but_llm=d.but_llm, langue=d.langue,
+    )
+    await BUS.publier({"type": "config", "config": config.get_config_publique()})
+    return JSONResponse({"ok": True, "config": config.get_config_publique()})
+
+
+@app.post("/api/config/phrase")
+async def mettre_a_jour_phrase(d: DemandePhrase) -> JSONResponse:
+    data = config.mettre_a_jour_phrase(d.cle, d.valeur)
+    return JSONResponse({"ok": True, "phrases": data["phrases"]})
+
+
+@app.post("/api/config/prompt")
+async def mettre_a_jour_prompt(d: DemandePrompt) -> JSONResponse:
+    data = config.mettre_a_jour_prompt(d.cle, d.valeur)
+    return JSONResponse({"ok": True, "prompts": data["prompts"]})
+
+
+@app.post("/api/config/reset")
+async def reset_config() -> JSONResponse:
+    data = config.valeur_defaut()
+    config.sauver(data)
+    await BUS.publier({"type": "config", "config": config.get_config_publique()})
+    return JSONResponse({"ok": True, "config": config.get_config_publique()})
+
+
+# ————— événements —————
 @app.get("/api/events")
 async def events() -> StreamingResponse:
     return StreamingResponse(BUS.flux(), media_type="text/event-stream",
@@ -152,6 +211,7 @@ async def flotte() -> JSONResponse:
                                      fleet.FLOTTE.chemins_cles()[:3]]})
 
 
+# ————— medias —————
 @app.get("/api/medias")
 async def liste_medias_api() -> JSONResponse:
     return JSONResponse({
@@ -191,6 +251,7 @@ async def classer_connaissances_api(d: DemandeClassification) -> JSONResponse:
                          "stats": medias.stats()})
 
 
+# ————— clés API —————
 @app.post("/api/cles")
 async def coller_cles(d: ColleCles) -> JSONResponse:
     n = fleet.FLOTTE.armer_texte(d.texte)
@@ -205,17 +266,15 @@ async def coller_cles(d: ColleCles) -> JSONResponse:
                          "armee": True})
 
 
+# ————— profil (compatibilité) —————
 @app.get("/api/profil")
 async def profil() -> JSONResponse:
-    return JSONResponse(memoire.charger())
+    return JSONResponse(config.charger())
 
 
 @app.post("/api/profil")
 async def enregistrer_profil(d: DemandeProfil) -> JSONResponse:
-    try:
-        data = memoire.enregistrer_prenom(d.prenom)
-    except ValueError as exc:
-        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    data = config.mettre_a_jour_profil(prenom=d.prenom)
     await BUS.publier({"type": "profil", "prenom": data["prenom"]})
     return JSONResponse({"prenom": data["prenom"], "profil": data})
 
@@ -223,13 +282,14 @@ async def enregistrer_profil(d: DemandeProfil) -> JSONResponse:
 @app.post("/api/memoire")
 async def enrichir_memoire(d: DemandeObservation) -> JSONResponse:
     try:
-        data = memoire.ajouter_observation(d.observation)
+        data = config.ajouter_observation(d.observation)
     except ValueError as exc:
         return JSONResponse({"erreur": str(exc)}, status_code=400)
     await BUS.publier({"type": "memoire", "total": len(data["observations"])})
     return JSONResponse({"ok": True, "total": len(data["observations"])})
 
 
+# ————— analyse de saisie (suggestions de prompts) —————
 @app.post("/api/brouillon/analyser")
 async def analyser_brouillon(d: DemandeAnalyse) -> JSONResponse:
     if not fleet.FLOTTE.cles:
@@ -237,15 +297,14 @@ async def analyser_brouillon(d: DemandeAnalyse) -> JSONResponse:
                             status_code=503)
     brouillon = (d.brouillon or "")[:4000].strip()
     if len(brouillon) < 12:
-        return JSONResponse({"question_reformulee": "", "questions_femmes": [],
-                             "analyse_prenom": "", "remarques_homme": ""})
+        return JSONResponse({"suggestions": []})
     try:
-        prenom = memoire.nettoyer_prenom(d.prenom) or "ami"
+        prenom = config.nettoyer_texte(d.prenom, 40) or "ami"
     except ValueError:
         prenom = "ami"
-    prompt = agents.ANALYSE_SAISIE.format(
-        prenom=prenom or "ami", brouillon=brouillon,
-        memoire_algerienne=memoire.contexte(prenom))
+    prompt = agents.get_analyse_saisie(
+        prenom=prenom, brouillon=brouillon,
+        memoire=config.contexte_prompt(prenom))
     try:
         brut = await fleet.FLOTTE.call(
             [{"role": "user", "content": prompt}], 700, 0.4)
@@ -254,9 +313,12 @@ async def analyser_brouillon(d: DemandeAnalyse) -> JSONResponse:
                             status_code=502)
     data = fleet.extraire_json(brut)
     if not isinstance(data, dict):
-        return JSONResponse({"erreur": "La voix n’a pas renvoyé une analyse lisible."},
+        return JSONResponse({"erreur": "L’IA n’a pas renvoyé une analyse lisible."},
                             status_code=502)
-    return JSONResponse(data)
+    suggestions = data.get("suggestions", [])
+    if not isinstance(suggestions, list):
+        suggestions = []
+    return JSONResponse({"suggestions": [str(s)[:300] for s in suggestions[:3]]})
 
 
 # ————— archive des missions —————
@@ -320,8 +382,7 @@ async def historique_relancer(mid: int) -> JSONResponse:
 # ————— missions —————
 @app.get("/api/decor/{type_}/{palette}")
 async def decor(type_: str, palette: str) -> HTMLResponse:
-    """Le décor SVG cinématique animé d'une scène (mis en cache) — le fond
-    vivant du film : cosmos, océan, montagne, ville, abstrait."""
+    """Le décor SVG cinématique animé d'une scène (mis en cache)."""
     return HTMLResponse(scenes.decor_svg(type_, palette), media_type="image/svg+xml")
 
 
@@ -352,7 +413,7 @@ async def _lancer_mission(question: str, consignes: str = "",
 async def creer_mission(d: DemandeMission) -> JSONResponse:
     if d.prenom.strip():
         try:
-            memoire.enregistrer_prenom(d.prenom)
+            config.mettre_a_jour_profil(prenom=d.prenom)
         except ValueError as exc:
             return JSONResponse({"erreur": str(exc)}, status_code=400)
     return await _lancer_mission(d.question, prenom=d.prenom)

@@ -1,4 +1,4 @@
-"""Orchestration des articles DZ-STAR-IA, de leurs voix et de leur animation."""
+"""Orchestration des articles STAR-IA, de leurs voix et de leur animation."""
 from __future__ import annotations
 
 import asyncio
@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import agents, fleet, leecher, medias, memoire as memoire_store, scenes
+from . import agents, config, fleet, leecher, medias, scenes
 
 ARCHIVE_DIR = Path.home() / "STARTRECK"
 ARCHIVE = ARCHIVE_DIR / "missions.json"
@@ -27,14 +27,6 @@ MOTIFS = [
     ("document", "article de presse", ["article de presse", "article de journal"]),
     ("document", "manuel", ["manuel", "guide ", "mode d'emploi", "protocole"]),
     ("document", "article de fond", ["article", "essai", "analyse", "enquête", "enquete"]),
-]
-
-STYLES = [
-    "Algerian editorial illustration, white and green geometry, red accents, warm Mediterranean light",
-    "Algerian contemporary artistic documentary style, kasbah textures, atlas landscapes, elegant composition",
-    "Algerian graphic art inspired by geometric motifs, green white and red palette, no text",
-    "Contemporary Algerian portrait and landscape illustration, respectful clothing, natural light",
-    "Algerian cultural magazine illustration, intricate geometric patterns, hopeful humanist tone",
 ]
 
 
@@ -84,29 +76,34 @@ def _image(mission: "Mission", nom: str) -> str | None:
 
 def _decor(mission: "Mission", texte: str, sel: int = 0) -> dict:
     type_, palette = scenes.motif_de(texte, mission.id + sel)
-    if any(mot in (texte or "").lower() for mot in ("algér", "alger", "kasbah", "atlas", "sahara", "résistance", "resistance")):
-        type_ = "montagne" if "atlas" in (texte or "").lower() or "sahara" in (texte or "").lower() else "ville"
-        palette = "algerie"
+    cfg = config.charger()
+    pays_nom = cfg.get("pays_nom", "Algérie").lower()
+    if pays_nom in (texte or "").lower():
+        type_ = "ville"
+        palette = "algerie" if "alger" in pays_nom else "nuit"
     return {"type": type_, "palette": palette, "graine": mission.id + sel}
 
 
 def _emission_secours(mission: "Mission") -> list[dict]:
+    cfg = config.charger()
     prenom = mission.prenom or "ami"
+    pays_nom = cfg.get("pays_nom", "Algérie")
+    pays_adjectif = cfg.get("pays_adjectif", "algérien")
     references = "; ".join(d.get("titre", "") for d in mission.docs[:3] if d.get("titre"))
     references = references or "les sources réunies pour cette mission"
     titres = [
         ("F", f"Ta question, {prenom}, est : « {mission.question} ». Je la reformule pour en saisir l’essentiel."),
-        ("H", "Quelles questions plus profondes cela ouvre-t-il, et d’où vient ce sujet dans la tradition algérienne ?"),
+        ("H", f"Quelles questions plus profondes cela ouvre-t-il, et d’où vient ce sujet dans la tradition {pays_nom} ?"),
         ("F", "Voici une première solution, à construire avec des faits et des écoute mutuelle."),
         ("H", "Pour la mettre en place, commençons par des actions concrètes, mesurables et partagées."),
-        ("F", "L’Algérie peut influencer le débat international par sa mémoire, sa culture et sa exigence de paix."),
-        ("H", "En Algérie, optimisons cela par la transmission, la coopération et l’évaluation des résultats."),
-        ("F", f"Une chanson algérienne peut éclairer ce sujet ; je m’appuie sur les références réunies : {references}."),
+        ("F", f"{pays_nom} peut influencer le débat international par sa mémoire, sa culture et son exigence de paix."),
+        ("H", f"En {pays_nom}, optimisons cela par la transmission, la coopération et l’évaluation des résultats."),
+        ("F", f"Une chanson {pays_adjectif} peut éclairer ce sujet ; je m’appuie sur les références réunies : {references}."),
         ("H", "Je ne reproduis pas de paroles non vérifiées ; je privilégie le sens et la source de la chanson."),
-        ("F", "Un penseur algérien nous aide à regarder cette question avec hauteur et responsabilité."),
-        ("H", "Les femmes de la résistance algérienne nous rappellent que la dignité se défend aussi par la parole."),
-        ("F", f"{prenom}, aide l’Algérie, le monde et l’humanité avec cette exigence de liberté et de dignité."),
-        ("H", "Je te bénis, {prenom}, et t’invite à poser une nouvelle question pour approfondir.".format(prenom=prenom)),
+        ("F", f"Un penseur {pays_adjectif} nous aide à regarder cette question avec hauteur et responsabilité."),
+        ("H", f"Les femmes de la résistance {pays_nom} nous rappellent que la dignité se défend aussi par la parole."),
+        ("F", f"{prenom}, aide {pays_nom}, le monde et l’humanité avec cette exigence de liberté et de dignité."),
+        ("H", f"Je te bénis, {prenom}, et t’invite à poser une nouvelle question pour approfondir."),
         ("F", "Quelle question importante vas-tu poser à l’IA pour aller plus loin ?"),
     ]
     return [{"voix": voix, "texte": texte} for voix, texte in titres]
@@ -153,8 +150,7 @@ async def classer_avec_ia(entries: list[dict]) -> list[dict]:
         return []
     payload = [{"url": entry.get("url", ""), "titre": entry.get("titre", ""),
                 "extrait": entry.get("texte", "")[:700]} for entry in entries[:30]]
-    prompt = agents.CLASSEMENT_CONNAISSANCES.format(
-        entries=json.dumps(payload, ensure_ascii=False))
+    prompt = agents.get_classement(json.dumps(payload, ensure_ascii=False))
     try:
         brut = await fleet.FLOTTE.call([{"role": "user", "content": prompt}], 900, 0.1)
     except Exception:
@@ -171,10 +167,11 @@ class Mission:
     def __init__(self, mid: int, question: str, consignes: str = "", ancien_article: str = "", prenom: str = ""):
         self.id = mid
         self.question = question
-        self.prenom = memoire_store.nettoyer_prenom(prenom)
-        self.contrat = {"kind": "document", "type": "article algérien", "formulation": ""}
+        self.prenom = config.nettoyer_texte(prenom, 40)
+        cfg = config.charger()
+        self.contrat = {"kind": "document", "type": f"article {cfg.get('pays_adjectif', 'algérien')}", "formulation": ""}
         self.memoire = self._texte_memoire(consignes, ancien_article)
-        self.memoire_algerienne = memoire_store.contexte(self.prenom)
+        self.memoire_contexte = config.contexte_prompt(self.prenom)
         self.plan: dict = {}
         self.docs: list[dict] = []
         self.sections: list[dict] = []
@@ -193,7 +190,7 @@ class Mission:
     def _texte_memoire(consignes: str, ancien_article: str) -> str:
         if not (consignes or "").strip():
             return ""
-        return agents.MEMOIRE.format(consignes=consignes.strip()[:600], ancien=(ancien_article or "")[:3500])
+        return agents.get_memoire(consignes.strip()[:600], (ancien_article or "")[:3500])
 
 
 def charger_archive() -> list[dict]:
@@ -255,13 +252,14 @@ class Maitre:
 
     async def planifier(self, mission: Mission) -> None:
         mission.phase = mission.statut = "plan"
-        await self._dialogue(mission, f"{mission.prenom or 'ami'}, je prépare un article algérien pour ta question.", "H")
-        prompt = agents.MAITRE.format(
+        cfg = config.charger()
+        pays_adjectif = cfg.get("pays_adjectif", "algérien")
+        await self._dialogue(mission, f"{mission.prenom or 'ami'}, je prépare un article {pays_adjectif} pour ta question.", "H")
+        prompt = agents.get_maitre(
             question=mission.question,
             contrat=contrat_texte(mission.contrat),
             prenom=mission.prenom or "ami",
-            charte=agents.CHARTE_ALGERIENNE,
-            memoire_algerienne=mission.memoire_algerienne,
+            memoire=mission.memoire_contexte,
         )
         if mission.memoire:
             prompt += "\n\n" + mission.memoire
@@ -275,11 +273,12 @@ class Maitre:
         await self._dialogue(mission, f"Le plan est prêt : {len(mission.plan['plan'])} sections. Je lance la recherche des sources.", "H")
 
     def _plan_secours(self, mission: Mission) -> dict:
-        titres = agents.PLAN_SECOURS
+        cfg = config.charger()
+        titres = agents.get_plan_secours()
         return {
-            "maitre": "MAÎTRE DE FLOTTE DZ-STAR-IA",
-            "type_contenu": "article algérien",
-            "public": "lecteur francophone",
+            "maitre": "MAÎTRE DE FLOTTE STAR-IA",
+            "type_contenu": f"article {cfg.get('pays_adjectif', 'algérien')}",
+            "public": f"lecteur {cfg.get('langue', 'fr')}",
             "strategie": "plan produit de secours, sources à vérifier",
             "agents": [{"nom": n, "domaine": mission.question[:60], "angle": t} for t, n in titres[:3]],
             "plan": [{"n": i + 1, "titre": t, "agent": n, "angle": t} for i, (t, n) in enumerate(titres[:5])],
@@ -287,7 +286,9 @@ class Maitre:
 
     async def rechercher(self, mission: Mission) -> None:
         mission.phase = mission.statut = "recherche"
-        await self._dialogue(mission, "Je rassemble des documents algériens et internationaux pour vérifier les références.", "F")
+        cfg = config.charger()
+        pays_nom = cfg.get("pays_nom", "Algérie")
+        await self._dialogue(mission, f"Je rassemble des documents {pays_nom} et internationaux pour vérifier les références.", "F")
 
         async def publier(ev: dict) -> None:
             await self._publier(mission, ev)
@@ -323,9 +324,10 @@ class Maitre:
         sem = asyncio.Semaphore(max(2, min(24, len(fleet.FLOTTE.cles) * fleet.PARALLEL_PAR_CLE)))
 
         def expert_de(part: dict) -> dict:
+            cfg = config.charger()
             expert = dict(agent_par_nom.get(part.get("agent", "")) or {})
             return {
-                "nom": expert.get("nom") or part.get("agent") or "Contributeur algérien",
+                "nom": expert.get("nom") or part.get("agent") or f"Contributeur {cfg.get('pays_adjectif', 'algérien')}",
                 "domaine": expert.get("domaine") or mission.question[:60],
                 "angle": expert.get("angle") or part.get("titre", ""),
             }
@@ -339,18 +341,16 @@ class Maitre:
                     f"fiabilité={d.get('fiabilite', 'n/a')} score={d.get('score_source', 'n/a')} {d.get('texte', '')[:280]}"
                     for d in mission.docs[:20]
                 ) or "(aucune)"
-                brut = await fleet.FLOTTE.call([{
-                    "role": "user",
-                    "content": agents.EXPERT.format(
-                        nom=expert["nom"], domaine=expert["domaine"], angle=expert["angle"],
-                        question=mission.question, prenom=mission.prenom or "ami", contrat=contrat,
-                        charte=agents.CHARTE_ALGERIENNE, docs=docs,
-                        resume="\n".join(resumes)[-1200:] or "(première section)",
-                        memoire_algerienne=mission.memoire_algerienne,
-                        memoire=mission.memoire or "(aucune réécriture)",
-                        n=part["n"], titre=part["titre"], angle_section=part.get("angle") or part["titre"], min_mots=350,
-                    ),
-                }], 3000, 0.8)
+                prompt = agents.get_expert(
+                    nom=expert["nom"], domaine=expert["domaine"], angle=expert["angle"],
+                    question=mission.question, prenom=mission.prenom or "ami", contrat=contrat,
+                    docs=docs, resume="\n".join(resumes)[-1200:] or "(première section)",
+                    memoire=mission.memoire or "(aucune réécriture)",
+                    memoire_contexte=mission.memoire_contexte,
+                    n=part["n"], titre=part["titre"],
+                    angle_section=part.get("angle") or part["titre"], min_mots=350,
+                )
+                brut = await fleet.FLOTTE.call([{"role": "user", "content": prompt}], 3000, 0.8)
                 texte = brut.strip()
                 resumes.append(f"§{part['n']} {part['titre']} : {texte[:300]}")
                 mission.sections.append({"n": part["n"], "titre": part["titre"], "agent": expert["nom"], "texte": texte, "mots": len(texte.split())})
@@ -364,19 +364,18 @@ class Maitre:
         mission.phase = mission.statut = "comité"
         contrat = contrat_texte(mission.contrat)
         for section in mission.sections:
-            data, _ = await self._llm(mission, agents.CRITIQUE.format(contrat=contrat, titre=section["titre"], texte=section["texte"][:6000]), 500, 0.2)
+            prompt = agents.get_critique(titre=section["titre"], texte=section["texte"][:6000], contrat=contrat)
+            data, _ = await self._llm(mission, prompt, 500, 0.2)
             section["score"] = float(data.get("score", 7)) if isinstance(data, dict) else 7.0
             section["note"] = str(data.get("note", ""))[:300] if isinstance(data, dict) else ""
             await self._publier(mission, {"type": "note", "section": section["n"], "score": section["score"], "note": section["note"]})
         faibles = [section for section in mission.sections if section["score"] < 6.5]
         for section in faibles:
-            brut = await fleet.FLOTTE.call([{
-                "role": "user",
-                "content": agents.REECRITURE.format(
-                    domaine=section["agent"], titre=section["titre"], contrat=contrat,
-                    charte=agents.CHARTE_ALGERIENNE, note=section["note"], texte=section["texte"][:6000], min_mots=350,
-                ),
-            }], 3000, 0.8)
+            prompt = agents.get_reecriture(
+                domaine=section["agent"], titre=section["titre"], note=section["note"],
+                texte=section["texte"][:6000], contrat=contrat, min_mots=350,
+            )
+            brut = await fleet.FLOTTE.call([{"role": "user", "content": prompt}], 3000, 0.8)
             section["texte"] = brut.strip()
             section["mots"] = len(section["texte"].split())
             section["score"] = None
@@ -387,6 +386,10 @@ class Maitre:
         mission.phase = mission.statut = "images"
         if not fleet.FLOTTE.cles:
             return
+        cfg = config.charger()
+        pays_nom = cfg.get("pays_nom", "Algérie")
+        pays_adjectif_cap = cfg.get("pays_adjectif_cap", "Algerian")
+        styles = config.get_styles_images()
         dossier = fleet.MEDIA / f"mission_{mission.id}"
         sections = mission.sections or [{"titre": mission.question}]
         taches = []
@@ -394,18 +397,19 @@ class Maitre:
             nom = f"image_{index + 1:02d}"
             sujet = mission.question if index == 0 else sections[(index - 1) % len(sections)]["titre"]
             prompt = (
-                f"Algerian editorial illustration for the article about: {mission.question[:180]}. "
-                f"Visual theme: {sujet[:100]}. Algerian geometry, Mediterranean light, green white and red accents, "
+                f"{pays_adjectif_cap} editorial illustration for the article about: {mission.question[:180]}. "
+                f"Visual theme: {sujet[:100]}. {pays_nom} geometry, Mediterranean light, "
                 "respectful contemporary people, fully clothed, no text, no watermark."
             )
-            taches.append((nom, fleet.FLOTTE.image(f"{prompt}. {STYLES[index % len(STYLES)]}.", dossier / f"{nom}.png")))
+            style = styles[index % len(styles)] if styles else "editorial illustration, no text"
+            taches.append((nom, fleet.FLOTTE.image(f"{prompt}. {style}.", dossier / f"{nom}.png")))
         resultats = await asyncio.gather(*(tache[1] for tache in taches), return_exceptions=True)
         for (nom, _), resultat in zip(taches, resultats):
             if resultat and not isinstance(resultat, Exception):
                 relatif = f"mission_{mission.id}/{nom}.png"
                 mission.images.append(relatif)
                 await self._publier(mission, {"type": "image", "nom": nom, "url": f"/media/{relatif}"})
-        await self._dialogue(mission, f"Dix illustrations algériennes ont été demandées, sans nudité. {len(mission.images)} image(s) sont disponibles.", "F")
+        await self._dialogue(mission, f"Dix illustrations {cfg.get('pays_adjectif', 'algériennes')} ont été demandées, sans nudité. {len(mission.images)} image(s) sont disponibles.", "F")
 
     @staticmethod
     def _nombre_dans_texte(valeur: float, texte: str) -> bool:
@@ -420,10 +424,8 @@ class Maitre:
             for d in mission.docs[:20]
         )[:16000] or "(aucun document)"
         try:
-            data, _ = await self._llm(
-                mission,
-                agents.DONNEES.format(question=mission.question, documents=documents),
-                900, 0.1)
+            prompt = agents.get_donnees(question=mission.question, documents=documents)
+            data, _ = await self._llm(mission, prompt, 900, 0.1)
         except Exception:
             data = None
         sources = {d.get("url"): d for d in mission.docs if d.get("url")}
@@ -474,10 +476,12 @@ class Maitre:
     async def construire_emission(self, mission: Mission) -> None:
         documents = "\n".join(f"{d.get('titre', '')} — {d.get('url', '')}" for d in mission.docs[:20]) or "(aucune source)"
         try:
-            data, _ = await self._llm(mission, agents.EMISSION.format(
-                question=mission.question, prenom=mission.prenom or "ami", article=mission.article[:9000],
-                documents=documents, memoire_algerienne=mission.memoire_algerienne, charte=agents.CHARTE_ALGERIENNE,
-            ), 2200, 0.4)
+            prompt = agents.get_emission(
+                question=mission.question, prenom=mission.prenom or "ami",
+                article=mission.article[:9000], documents=documents,
+                memoire=mission.memoire_contexte,
+            )
+            data, _ = await self._llm(mission, prompt, 2200, 0.4)
             repliques = data.get("repliques", []) if isinstance(data, dict) else []
             if len(repliques) == 13 and all(isinstance(r, dict) and r.get("texte") for r in repliques):
                 mission.emission = [{"voix": "F" if index % 2 == 0 else "H", "texte": str(r["texte"])[:700]} for index, r in enumerate(repliques)]
@@ -489,6 +493,8 @@ class Maitre:
     async def assembler(self, mission: Mission) -> None:
         mission.phase = mission.statut = "assemblage"
         await self._dialogue(mission, "J’assemble l’article avec sa mise en page, ses images et ses sources.", "H")
+        cfg = config.charger()
+        pays_adjectif = cfg.get("pays_adjectif", "algérien")
         images = {Path(img).stem: img for img in mission.images}
         ordonnees = [images[f"image_{index:02d}"] for index in range(1, 11) if f"image_{index:02d}" in images]
         couverture = ordonnees[0] if ordonnees else None
@@ -499,23 +505,24 @@ class Maitre:
             image = images_sections[index] if index < len(images_sections) else None
             if image:
                 utilisees.add(image)
-                sections_txt.append(f"![Illustration algérienne §{section['n']}](/media/{image})")
+                sections_txt.append(f"![Illustration {pays_adjectif} §{section['n']}](/media/{image})")
             sections_txt.append(f"## §{section['n']} — {section['titre']}\n\n{section['texte']}")
         restantes = [image for image in images_sections if image not in utilisees]
         if restantes:
-            galerie = "\n\n".join(f"![Illustration algérienne](/media/{image})" for image in restantes)
-            sections_txt.append(f"## Galerie algérienne\n\n{galerie}")
-        data, _ = await self._llm(mission, agents.EDITEUR.format(
-            question=mission.question, contrat=contrat_texte(mission.contrat), charte=agents.CHARTE_ALGERIENNE,
+            galerie = "\n\n".join(f"![Illustration {pays_adjectif}](/media/{image})" for image in restantes)
+            sections_txt.append(f"## Galerie {pays_adjectif}\n\n{galerie}")
+        prompt = agents.get_editeur(
+            question=mission.question, contrat=contrat_texte(mission.contrat),
             sections="\n\n".join(sections_txt)[:9000],
-        ), 1400, 0.5)
+        )
+        data, _ = await self._llm(mission, prompt, 1400, 0.5)
         titre = mission.question[:80]
         chapo = conclusion = ""
         if isinstance(data, dict):
             titre = str(data.get("titre") or titre)
             chapo = str(data.get("chapo") or "")
             conclusion = str(data.get("conclusion") or "")
-        chapo_md = f"![Couverture algérienne](/media/{couverture})\n\n" if couverture else ""
+        chapo_md = f"![Couverture {pays_adjectif}](/media/{couverture})\n\n" if couverture else ""
         mission.article = f"# {titre}\n\n{chapo_md}{chapo}\n\n" + "\n\n".join(sections_txt) + (f"\n\n## Conclusion\n\n{conclusion}" if conclusion else "")
         await self.construire_emission(mission)
         mission.manifest = manifest_de(mission)

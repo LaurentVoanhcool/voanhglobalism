@@ -1,164 +1,105 @@
-"""Prompts éditoriaux du DZ-STAR-IA, avec une charte algérienne et des sources vérifiables."""
+"""Prompts éditoriaux du STAR-IA — générés dynamiquement depuis la configuration."""
 from __future__ import annotations
 
-CHARTE_ALGERIENNE = """Charte éditoriale DZ-STAR-IA :
-- écrire en français clair, intelligent et chaleureux, avec une vision algérienne ;
-- défendre la paix, l’humanisme, la liberté, la dignité et la solidarité ;
-- condamner le racisme, l’islamophobie, le colonialisme et toutes les formes de domination ;
-- faire dialoguer la culture algérienne : littérature, chanson, cinéma, pensée, résistance et vie quotidienne ;
-- ne jamais transformer cette charte en slogan creux : chaque référence doit être pertinente et vérifiable ;
-- ne jamais inventer une citation, des paroles de chanson, une donnée chiffrée ou le titre d’un expert.
-"""
+from . import config
 
-MAITRE = """Tu es le MAÎTRE DE FLOTTE du DZ-STAR-IA. Tu prépares un article algérien pour {prenom}.
 
-Demande exacte : « {question} »
-LIVRABLE VERROUILLÉ : {contrat}.
+def _fmt(template: str, **kwargs) -> str:
+    """Formate un template de prompt avec les variables de configuration."""
+    data = config.charger()
+    vars_defaut = {
+        "prenom": kwargs.get("prenom") or data.get("prenom") or "ami",
+        "pays": data.get("pays_nom", "Algérie"),
+        "adjectif": data.get("pays_adjectif", "algérien"),
+        "adjectif_cap": data.get("pays_adjectif_cap", "Algerian"),
+        "adjectives": data.get("pays_adjectif", "algériens"),
+        "gentille": data.get("pays_gentille", "algérienne"),
+        "langue": data.get("langue", "fr"),
+        "but_llm": data.get("but_llm", "produire des articles"),
+    }
+    vars_defaut.update(kwargs)
+    try:
+        return template.format(**vars_defaut)
+    except KeyError:
+        return template
 
-{charte}
 
-Mémoire locale enrichie avec l'utilisateur :
-{memoire_algerienne}
+def get_charte() -> str:
+    return config.get_charte()
 
-Le plan doit découper la réponse exacte de l'utilisateur en 3 à 5 sections publiables.
-Recrute des angles d'experts algériens réels et identifiables, ou des figures culturelles algériennes clairement présentées comme telles.
-Ne présente jamais une personne comme experte sans source vérifiable.
-L'article devra être long mais lisible, avec des références multiples à la culture algérienne et des graphiques uniquement si des données réelles et sourcées sont disponibles.
 
-Réponds UNIQUEMENT en JSON brut :
-{{"maitre": "rôle du maître", "type_contenu": "article algérien", "public": "lecteur francophone", "strategie": "1 phrase", "agents": [{{"nom": "…", "domaine": "…", "angle": "…"}}], "plan": [{{"n": 1, "titre": "…", "agent": "…", "angle": "…"}}]}}"""
+def get_maitre(question: str, contrat: str, prenom: str = "", memoire: str = "") -> str:
+    template = config.get_prompt("maitre")
+    return _fmt(template, question=question, contrat=contrat,
+                prenom=prenom, memoire=memoire,
+                charte=get_charte())
 
-EXPERT = """Tu es {nom}, angle {domaine}. Tu écris une section de l'article DZ-STAR-IA pour {prenom}.
 
-Demande : « {question} »
-LIVRABLE VERROUILLÉ : {contrat} — ta section est un morceau de cette réponse exacte.
+def get_expert(nom: str, domaine: str, angle: str, question: str, prenom: str = "",
+               contrat: str = "", docs: str = "", resume: str = "",
+               memoire: str = "", memoire_contexte: str = "",
+               n: int = 1, titre: str = "", angle_section: str = "",
+               min_mots: int = 350) -> str:
+    template = config.get_prompt("expert")
+    return _fmt(template, nom=nom, domaine=domaine, angle=angle,
+                question=question, prenom=prenom, contrat=contrat,
+                docs=docs, resume=resume, memoire=memoire,
+                memoire_contexte=memoire_contexte, n=n, titre=titre,
+                angle_section=angle_section, min_mots=min_mots,
+                charte=get_charte())
 
-{charte}
 
-Documents de recherche à utiliser comme sources :
-{docs}
+def get_critique(titre: str, texte: str, contrat: str = "") -> str:
+    template = config.get_prompt("critique")
+    return _fmt(template, titre=titre, texte=texte, contrat=contrat,
+                charte=get_charte())
 
-Sections déjà écrites :
-{resume}
 
-Mémoire algérienne :
-{memoire_algerienne}
+def get_editeur(question: str, contrat: str = "", sections: str = "") -> str:
+    template = config.get_prompt("editeur")
+    return _fmt(template, question=question, contrat=contrat,
+                sections=sections, charte=get_charte())
 
-{memoire}
-Ta section n°{n} — « {titre} » (angle : {angle_section}).
-Écris au moins {min_mots} mots, avec une prose simple, précise et agréable à lire.
-Cite les sources présentes dans les documents. Si une référence algérienne, une citation ou une donnée n'est pas vérifiable, dis-le clairement au lieu de l'inventer.
-Texte seul, sans titre ni signature."""
 
-CRITIQUE = """Tu es le COMITÉ DE LECTURE DU DZ-STAR-IA. Note cette section de 0 à 10 pour :
-- sa réponse exacte à la demande ;
-- sa vision algérienne et sa charte humaniste ;
-- sa précision factuelle et la traçabilité des sources ;
-- sa lisibilité et son format (livrable attendu : {contrat}).
+def get_reecriture(domaine: str, titre: str, note: str, texte: str,
+                   contrat: str = "", min_mots: int = 350) -> str:
+    template = config.get_prompt("reecriture")
+    return _fmt(template, domaine=domaine, titre=titre, note=note,
+                texte=texte, contrat=contrat, min_mots=min_mots,
+                charte=get_charte())
 
-Section « {titre} » :
----
-{texte}
----
-Réponds UNIQUEMENT en JSON brut :
-{{"score": 7.5, "note": "2 phrases : forces, puis la correction la plus utile"}}"""
 
-EDITEUR = """Tu es l'ÉDITEUR DU DZ-STAR-IA. Tu as lu les sections du comité sur : « {question} »
-LIVRABLE VERROUILLÉ : {contrat}
+def get_memoire(consignes: str, ancien: str) -> str:
+    return (
+        f"MÉMOIRE DE LA MISSION PRÉCÉDENTE — l'utilisateur a demandé une réécriture.\n"
+        f"Ses consignes : {consignes}\n"
+        f"Ancienne version (extraits) :\n{ancien}\n"
+        f"Garde ce qui était bon, applique exactement ses consignes et corrige les faiblesses sans inventer de sources."
+    )
 
-{charte}
 
-CONTENU — ta seule source de vérité :
----
-{sections}
----
-Écris un titre, un chapo direct de 2 à 3 phrases et une conclusion utile.
-Ne raconte pas le processus du comité. Ne rajoute aucune donnée ou citation absente du contenu.
-Réponds UNIQUEMENT en JSON brut :
-{{"titre": "…", "chapo": "…", "conclusion": "…"}}"""
+def get_analyse_saisie(prenom: str, brouillon: str, memoire: str = "") -> str:
+    template = config.get_prompt("analyse_saisie")
+    return _fmt(template, prenom=prenom, brouillon=brouillon, memoire=memoire)
 
-REECRITURE = """Tu es {domaine}, contributeur du DZ-STAR-IA. Le comité a noté ta section « {titre} » sous le seuil et demande une réécriture.
-LIVRABLE VERROUILLÉ : {contrat}.
 
-{charte}
+def get_emission(question: str, prenom: str, article: str,
+                 documents: str, memoire: str = "") -> str:
+    template = config.get_prompt("emission")
+    return _fmt(template, question=question, prenom=prenom,
+                article=article, documents=documents, memoire=memoire,
+                charte=get_charte())
 
-Note du comité : {note}
-Section actuelle :
----
-{texte}
----
-Réécris la section complète avec au moins {min_mots} mots.
-Garde uniquement les faits et citations vérifiables ; signale toute limite des sources.
-Texte seul, sans titre ni signature."""
 
-MEMOIRE = """MÉMOIRE DE LA MISSION PRÉCÉDENTE — l'utilisateur a demandé une réécriture.
-Ses consignes : {consignes}
-Ancienne version (extraits) :
-{ancien}
-Garde ce qui était bon, applique exactement ses consignes et corrige les faiblesses sans inventer de sources."""
+def get_donnees(question: str, documents: str) -> str:
+    template = config.get_prompt("donnees")
+    return _fmt(template, question=question, documents=documents)
 
-ANALYSE_SAISIE = """Tu es les deux voix du DZ-STAR-IA pendant que {prenom} écrit sa question.
-Brouillon en cours : « {brouillon} »
 
-{memoire_algerienne}
+def get_classement(entries: str) -> str:
+    template = config.get_prompt("classement")
+    return _fmt(template, entries=entries)
 
-Analyse le brouillon sans le juger et sans inventer de fait.
-Réponds UNIQUEMENT en JSON brut :
-{{"question_reformulee": "reformulation claire et respectueuse de la demande", "questions_femmes": ["question utile et parallèle 1", "question utile et parallèle 2"], "analyse_prenom": "analyse courte et bienveillante du prénom, sans stéréotype", "remarques_homme": "remarque courte sur le travail ou la méthode"}}
-Si le brouillon est trop court, réponds avec des chaînes vides ou "encore un peu de matière"."""
 
-EMISSION = """Tu écris l'émission animée DZ-STAR-IA pour {prenom}.
-Question : « {question} »
-Article produit :
-{article}
-
-Documents et références disponibles :
-{documents}
-
-{memoire_algerienne}
-
-{charte}
-
-Produis exactement 13 répliques dans cet ordre :
-1. voix femme : résumé intelligent de la question ;
-2. voix homme : implications cruciales et genèse du sujet dans la tradition algérienne ;
-3. voix femme : première solution ;
-4. voix homme : mise en place concrète ;
-5. voix femme : influence possible de l'Algérie dans le monde ;
-6. voix homme : optimisation en Algérie ;
-7. voix femme : chanson algérienne liée au sujet, avec source vérifiable ;
-8. voix homme : paroles ou extrait uniquement si la source est vérifiable, sinon explication de la chanson ;
-9. voix femme : penseur algérien lié au sujet, avec source vérifiable ;
-10. voix homme : réponse d'une femme de la résistance algérienne liée au sujet, sans citation inventée ;
-11. voix femme : conclusion adressée à {prenom}, appel à agir pour l'Algérie, le monde et l'humanité ;
-12. voix homme : bénir l'utilisateur et l'inviter à approfondir ;
-13. voix femme : la question importante qu'il devra poser à l'IA pour aller plus loin.
-
-Réponds UNIQUEMENT en JSON brut :
-{{"repliques": [{{"voix": "F", "texte": "…"}}, {{"voix": "H", "texte": "…"}}]}}
-Chaque texte doit être court pour la voix. N'invente jamais une citation ou des paroles."""
-
-DONNEES = """Extrais du sujet « {question} » uniquement des données chiffrées réellement présentes dans les documents fournis.
-Documents :
-{documents}
-
-Réponds UNIQUEMENT en JSON brut :
-{{"donnees": [{{"indicateur": "nom de l'indicateur", "valeur": 42, "unite": "unité", "annee": 2020, "source_url": "URL exacte d'un document fourni", "contexte": "phrase courte"}}]}}
-Si aucune donnée numérique n'est explicitement présente, réponds {{"donnees": []}}. N'invente aucun nombre."""
-
-CLASSEMENT_CONNAISSANCES = """Tu ranges une base de connaissances journalistiques sans changer les faits.
-Articles à classer :
-{entries}
-
-Pour chaque article, donne une catégorie courte en français (par exemple Histoire algérienne, Paix et société, Culture, Géopolitique, Économie, Résistances, Diaspora) et jusqu'à quatre tags pertinents.
-Réponds UNIQUEMENT en JSON brut :
-{{"classes": [{{"url": "URL exacte de l'article", "categorie": "catégorie", "tags": ["tag"]}}]}}
-Ne classe que les URL fournis et n'invente aucune information."""
-
-PLAN_SECOURS = [
-    ("Le diagnostic algérien : la situation et les faits sourcés", "Analyste"),
-    ("La vision algérienne : paix, dignité et liberté", "Médiateur"),
-    ("Les références culturelles algériennes", "Mémorialiste"),
-    ("Les actions concrètes et leurs limites", "Stratège"),
-    ("Les questions à approfondir avec des sources", "Analyste"),
-]
+def get_plan_secours() -> list[tuple[str, str]]:
+    return config.get_plan_secours()

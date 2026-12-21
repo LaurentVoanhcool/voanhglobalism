@@ -1,11 +1,11 @@
 @echo off
 setlocal
-title DZ-STAR-IA - installation et lancement
+title STAR-IA - installation et lancement
 cd /d "%~dp0"
 
 echo.
 echo  ============================================
-echo   DZ-STAR-IA - installation complete Windows
+echo   STAR-IA - installation complete Windows
 echo   Tout s'installe DANS CE DOSSIER : %~dp0
 echo  ============================================
 echo.
@@ -57,64 +57,93 @@ if errorlevel 1 (
 )
 
 echo [*] Dossier d'installation : %CD%
-echo [*] Telechargement de la derniere version du projet...
-curl -L -sS --fail -o dz-star.zip https://github.com/LaurentVoanhcool/DZ-STAR-IA-BY-VOANH/archive/refs/heads/main.zip
+
+rem Verifier si une installation existe deja
+if exist "server\main.py" goto :mise_a_jour
+goto :installation
+
+:mise_a_jour
+echo [*] Installation existante detectee. Verification des mises a jour...
+curl -L -sS --fail -o star-ia.zip https://github.com/LaurentVoanhcool/voanhglobalism/archive/refs/heads/main.zip
 if errorlevel 1 goto :horsligne
-
-if exist "DZ-STAR-IA-BY-VOANH-main" rmdir /s /q "DZ-STAR-IA-BY-VOANH-main"
-tar -xf dz-star.zip 2>nul
-if not exist "DZ-STAR-IA-BY-VOANH-main\server\main.py" goto :horsligne
-
+if exist "voanhglobalism-main" rmdir /s /q "voanhglobalism-main"
+tar -xf star-ia.zip 2>nul
+if not exist "voanhglobalism-main\server\main.py" goto :horsligne
 echo [*] Mise a jour du code sans effacer .venv, media et les cles...
-xcopy /e /i /y "DZ-STAR-IA-BY-VOANH-main\server" "server" >nul
-xcopy /e /i /y "DZ-STAR-IA-BY-VOANH-main\web" "web" >nul
-copy /y "DZ-STAR-IA-BY-VOANH-main\requirements.txt" "requirements.txt" >nul
-if exist "DZ-STAR-IA-BY-VOANH-main\cles.exemple.json" copy /y "DZ-STAR-IA-BY-VOANH-main\cles.exemple.json" "cles.exemple.json" >nul
-if exist "DZ-STAR-IA-BY-VOANH-main\README.md" copy /y "DZ-STAR-IA-BY-VOANH-main\README.md" "README.md" >nul
-rmdir /s /q "DZ-STAR-IA-BY-VOANH-main"
-del /q dz-star.zip >nul 2>nul
-goto :venv
+xcopy /e /i /y "voanhglobalism-main\server" "server" >nul
+xcopy /e /i /y "voanhglobalism-main\web" "web" >nul
+copy /y "voanhglobalism-main\requirements.txt" "requirements.txt" >nul
+if exist "voanhglobalism-main\cles.exemple.json" copy /y "voanhglobalism-main\cles.exemple.json" "cles.exemple.json" >nul
+if exist "voanhglobalism-main\README.md" copy /y "voanhglobalism-main\README.md" "README.md" >nul
+rmdir /s /q "voanhglobalism-main"
+del /q star-ia.zip >nul 2>nul
+goto :verifier_deps
+
+:installation
+echo [*] Telechargement de la derniere version du projet...
+curl -L -sS --fail -o star-ia.zip https://github.com/LaurentVoanhcool/voanhglobalism/archive/refs/heads/main.zip
+if errorlevel 1 goto :horsligne
+if exist "voanhglobalism-main" rmdir /s /q "voanhglobalism-main"
+tar -xf star-ia.zip 2>nul
+if not exist "voanhglobalism-main\server\main.py" goto :horsligne
+xcopy /e /i /y "voanhglobalism-main\*" "." >nul
+rmdir /s /q "voanhglobalism-main"
+del /q star-ia.zip >nul 2>nul
+goto :verifier_deps
 
 :horsligne
-del /q dz-star.zip >nul 2>nul
+del /q star-ia.zip >nul 2>nul
 if exist "server\main.py" (
   echo [!] Internet indisponible : utilisation de la version deja installee.
-  goto :venv
+  goto :verifier_deps
 )
 echo [X] Telechargement impossible et aucune installation existante.
 pause & exit /b 1
 
-:venv
-if not exist ".venv" %PYTHON% -m venv .venv
-if errorlevel 1 (
-  echo [X] Impossible de creer l'environnement Python.
-  pause & exit /b 1
-)
-".venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
-echo [*] Installation des dependances FastAPI, uvicorn et httpx...
-".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
-if errorlevel 1 (
-  ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx" >nul 2>nul
+:verifier_deps
+if not exist ".venv" (
+  echo [*] Creation de l'environnement Python...
+  %PYTHON% -m venv .venv
   if errorlevel 1 (
-    echo [X] Echec de l'installation des dependances.
+    echo [X] Impossible de creer l'environnement Python.
     pause & exit /b 1
   )
+) else (
+  echo [*] Environnement Python existant.
 )
 
-set "FFBIN=%LOCALAPPDATA%\DZ-STAR-IA\ffmpeg\bin"
+rem Verifier si les dependances sont installees
+".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx, pydantic" >nul 2>nul
+if errorlevel 1 (
+  echo [*] Installation des dependances...
+  ".venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
+  ".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
+  if errorlevel 1 (
+    ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx" >nul 2>nul
+    if errorlevel 1 (
+      echo [X] Echec de l'installation des dependances.
+      pause & exit /b 1
+    )
+  )
+) else (
+  echo [*] Dependances deja installees.
+)
+
+set "FFBIN=%LOCALAPPDATA%\STAR-IA\ffmpeg\bin"
 if exist "%FFBIN%\ffmpeg.exe" goto :ffmpeg_ok
 where ffmpeg >nul 2>nul
 if not errorlevel 1 goto :ffmpeg_ok
+
 echo [*] ffmpeg absent : telechargement pour l'export MP4...
 curl -L -sS --fail -o ffmpeg.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
 if errorlevel 1 goto :ffmpeg_winget
-if exist "%LOCALAPPDATA%\DZ-STAR-IA\ffmpeg" rmdir /s /q "%LOCALAPPDATA%\DZ-STAR-IA\ffmpeg"
-powershell -NoProfile -Command "Expand-Archive -Force 'ffmpeg.zip' '%LOCALAPPDATA%\DZ-STAR-IA\ffmpeg-dl'" >nul
+if exist "%LOCALAPPDATA%\STAR-IA\ffmpeg" rmdir /s /q "%LOCALAPPDATA%\STAR-IA\ffmpeg"
+powershell -NoProfile -Command "Expand-Archive -Force 'ffmpeg.zip' '%LOCALAPPDATA%\STAR-IA\ffmpeg-dl'" >nul
 if errorlevel 1 goto :ffmpeg_winget
-for /d %%D in ("%LOCALAPPDATA%\DZ-STAR-IA\ffmpeg-dl\ffmpeg-*") do (
+for /d %%D in ("%LOCALAPPDATA%\STAR-IA\ffmpeg-dl\ffmpeg-*") do (
   robocopy "%%D\bin" "%FFBIN%" /e /nfl /ndl /njh /njs >nul
 )
-rmdir /s /q "%LOCALAPPDATA%\DZ-STAR-IA\ffmpeg-dl" >nul 2>nul
+rmdir /s /q "%LOCALAPPDATA%\STAR-IA\ffmpeg-dl" >nul 2>nul
 del /q ffmpeg.zip >nul 2>nul
 if exist "%FFBIN%\ffmpeg.exe" goto :ffmpeg_ok
 
@@ -135,7 +164,7 @@ echo [*] ffmpeg pret pour l'export MP4.
 :lancement
 echo.
 echo  ============================================
-echo   DZ-STAR-IA pret : http://127.0.0.1:7891
+echo   STAR-IA pret : http://127.0.0.1:7891
 echo   Ferme cette fenetre pour arreter le serveur.
 echo  ============================================
 echo.

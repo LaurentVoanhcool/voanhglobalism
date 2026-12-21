@@ -17,9 +17,9 @@ import httpx
 DOSSIER = Path.home() / "STARTRECK"
 DB_PATH = DOSSIER / "medias.db"
 SEED = Path(__file__).with_name("medias_seed.json")
-USER_AGENT = "DZ-STAR-IA/1.0 - lecture publique des flux RSS"
+USER_AGENT = "STAR-IA/1.0 - lecture publique des flux RSS"
 STOP = {
-    "le", "la", "les", "de", "des", "du", "un", "une", "et", "ou", "en", "dans", "pour", "qui", "que", "quoi", "comment", "pourquoi", "sur", "au", "aux", "à", "a", "est", "sont", "avec", "par", "plus", "tout", "tous", "cette", "ce", "cet", "son", "sa", "ses", "leur", "leurs", "nous", "vous", "il", "elle", "ils", "elles", "je", "veux", "fais", "fait", "algerie", "algérien", "algerien",
+    "le", "la", "les", "de", "des", "du", "un", "une", "et", "ou", "en", "dans", "pour", "qui", "que", "quoi", "comment", "pourquoi", "sur", "au", "aux", "à", "a", "est", "sont", "avec", "par", "plus", "tout", "tous", "cette", "ce", "cet", "son", "sa", "ses", "leur", "leurs", "nous", "vous", "il", "elle", "ils", "elles", "je", "veux", "fais", "fait",
 }
 
 SCHEMA = """

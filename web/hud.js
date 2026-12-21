@@ -4,6 +4,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const state = {
   prenom: "",
   prenomSauve: "",
+  config: null,
   clesArmees: false,
   mission: null,
   missionLivrable: null,
@@ -95,25 +96,6 @@ function arreterParole() {
 
 function paroleAffichee(voix, texte) {
   $("#parole-texte").textContent = `${voix === "F" ? "IA femme" : "IA homme"} : ${texte}`;
-}
-
-function dialogue(voix, texte, cible = "#dialogue-intro") {
-  const ligne = document.createElement("div");
-  ligne.className = `dialogue-line ${voix === "F" ? "f" : "h"}`;
-  const avatar = document.createElement("span");
-  avatar.className = `avatar ${voix === "F" ? "f" : "h"}`;
-  avatar.textContent = voix === "F" ? "F" : "H";
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  const speaker = document.createElement("span");
-  speaker.className = "speaker";
-  speaker.textContent = voix === "F" ? "IA femme" : "IA homme";
-  const content = document.createElement("span");
-  content.textContent = texte;
-  bubble.append(speaker, content);
-  ligne.append(avatar, bubble);
-  $(cible).appendChild(ligne);
-  paroleAffichee(voix, texte);
 }
 
 function reinitialiserMission() {
@@ -282,9 +264,215 @@ $("#historique").addEventListener("click", async (event) => {
   }
 });
 
+// ————— Configuration —————
+async function chargerConfig() {
+  try {
+    const response = await fetch("/api/config");
+    state.config = await response.json();
+    appliquerConfig(state.config);
+    return state.config;
+  } catch (_) {
+    return null;
+  }
+}
+
+function appliquerConfig(config) {
+  if (!config) return;
+  state.prenomSauve = config.prenom || "";
+  state.prenom = config.prenom || "";
+  
+  // Mettre à jour les phrases
+  if (config.phrases) {
+    if (config.phrases.loading_texte) $("#loading-texte").textContent = config.phrases.loading_texte;
+    if (config.phrases.bouton_article) $("#go").textContent = config.phrases.bouton_article;
+    if (config.phrases.analyse_titre) $("#analyse-titre").textContent = config.phrases.analyse_titre;
+    if (config.phrases.memoire_titre) $("#memoire-summary").textContent = config.phrases.memoire_titre;
+  }
+  
+  // Mettre à jour le brand
+  if (config.pays_nom) {
+    $("#brand-subtitle").textContent = `votre assistant ${config.pays_adjectif || ""}`;
+    const flag = $("#brand-flag");
+    if (flag) {
+      if (config.pays_cle === "algerie") {
+        flag.classList.remove("hidden");
+        flag.src = "/assets/drapeau-algerie.svg";
+      } else {
+        flag.classList.add("hidden");
+      }
+    }
+  }
+  
+  // Pré-remplir les formulaires
+  if ($("#cfg-prenom")) $("#cfg-prenom").value = config.prenom || "";
+  if ($("#cfg-pays")) $("#cfg-pays").value = config.pays_cle || "algerie";
+  if ($("#cfg-but")) $("#cfg-but").value = config.but_llm || "";
+  if ($("#adv-prenom")) $("#adv-prenom").value = config.prenom || "";
+  if ($("#adv-pays")) $("#adv-pays").value = config.pays_cle || "algerie";
+  if ($("#adv-but")) $("#adv-but").value = config.but_llm || "";
+  
+  // Afficher le prénom
+  $("#prenom-affiche").textContent = state.prenom || "ami";
+}
+
+async function validerConfig() {
+  const prenom = $("#cfg-prenom").value.trim();
+  const pays = $("#cfg-pays").value;
+  const but = $("#cfg-but").value.trim();
+  if (!prenom) {
+    $("#config-etat").textContent = "Écris ton prénom pour continuer.";
+    $("#config-etat").className = "form-note error";
+    return;
+  }
+  if (!but) {
+    $("#config-etat").textContent = "Décris le but de ton assistant IA.";
+    $("#config-etat").className = "form-note error";
+    return;
+  }
+  $("#valider-config").disabled = true;
+  try {
+    const response = await fetch("/api/config/profil", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prenom, pays_cle: pays, but_llm: but, langue: "fr" }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Configuration refusée");
+    state.config = data.config;
+    state.prenom = data.config.prenom;
+    state.prenomSauve = data.config.prenom;
+    appliquerConfig(data.config);
+    $("#config-etat").textContent = "Configuration enregistrée !";
+    $("#config-etat").className = "form-note success";
+    await delai(600);
+    frame(state.clesArmees ? "frame-question" : "frame-cles");
+  } catch (error) {
+    $("#config-etat").textContent = error.message;
+    $("#config-etat").className = "form-note error";
+  } finally {
+    $("#valider-config").disabled = false;
+  }
+}
+
+async function sauvegarderConfigAvancee() {
+  const prenom = $("#adv-prenom").value.trim();
+  const pays = $("#adv-pays").value;
+  const but = $("#adv-but").value.trim();
+  $("#sauvegarder-config").disabled = true;
+  try {
+    const response = await fetch("/api/config/profil", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prenom, pays_cle: pays, but_llm: but, langue: "fr" }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Configuration refusée");
+    state.config = data.config;
+    appliquerConfig(data.config);
+    $("#adv-config-etat").textContent = "Configuration sauvegardée !";
+    $("#adv-config-etat").className = "form-note success";
+  } catch (error) {
+    $("#adv-config-etat").textContent = error.message;
+    $("#adv-config-etat").className = "form-note error";
+  } finally {
+    $("#sauvegarder-config").disabled = false;
+  }
+}
+
+// ————— Admin : phrases —————
+async function chargerAdmin() {
+  try {
+    const response = await fetch("/api/admin/config");
+    const admin = await response.json();
+    rendrePhrases(admin.phrases);
+    rendrePrompts(admin.prompts);
+  } catch (_) {}
+}
+
+function rendrePhrases(phrases) {
+  const labels = {
+    accueil_titre: "Titre d'accueil",
+    accueil_sous_titre: "Sous-titre d'accueil",
+    bouton_article: "Bouton 'créer article'",
+    bouton_animer: "Bouton 'animer'",
+    memoire_titre: "Titre du bloc mémoire",
+    question_placeholder: "Placeholder de question",
+    analyse_titre: "Titre des suggestions",
+    loading_texte: "Texte de chargement",
+  };
+  $("#phrases-list").innerHTML = Object.entries(phrases).map(([cle, valeur]) => `
+    <div style="margin-bottom:12px">
+      <label for="phrase-${cle}">${labels[cle] || cle}</label>
+      <input id="phrase-${cle}" data-cle="${cle}" type="text" value="${esc(valeur)}" maxlength="200">
+    </div>
+  `).join("") + `
+    <button id="sauvegarder-phrases" class="primary" type="button">SAUVEGARDER LES PHRASES</button>
+  `;
+  $("#sauvegarder-phrases").addEventListener("click", sauvegarderPhrases);
+}
+
+async function sauvegarderPhrases() {
+  const inputs = $$("#phrases-list input[data-cle]");
+  for (const input of inputs) {
+    await fetch("/api/config/phrase", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cle: input.dataset.cle, valeur: input.value }),
+    });
+  }
+  await chargerConfig();
+  $("#adv-config-etat").textContent = "Phrases sauvegardées !";
+  $("#adv-config-etat").className = "form-note success";
+}
+
+// ————— Admin : prompts —————
+async function rendrePrompts(prompts) {
+  const labels = {
+    charte: "Charte éditoriale",
+    maitre: "Prompt Maître (plan)",
+    expert: "Prompt Expert (section)",
+    critique: "Prompt Comité de lecture",
+    editeur: "Prompt Éditeur (titre/chapo)",
+    reecriture: "Prompt Réécriture",
+    analyse_saisie: "Prompt Analyse de saisie",
+    emission: "Prompt Émission (13 répliques)",
+    donnees: "Prompt Extraction de données",
+    classement: "Prompt Classement des articles",
+  };
+  $("#prompts-list").innerHTML = Object.entries(prompts).map(([cle, valeur]) => `
+    <details style="margin-bottom:12px">
+      <summary style="cursor:pointer;color:var(--vert);font-weight:700">${labels[cle] || cle}</summary>
+      <textarea data-prompt="${cle}" rows="8" style="margin-top:8px;font-family:monospace;font-size:.82rem">${esc(valeur)}</textarea>
+    </details>
+  `).join("") + `
+    <button id="sauvegarder-prompts" class="primary" type="button" style="margin-top:16px">SAUVEGARDER LES PROMPTS</button>
+  `;
+  $("#sauvegarder-prompts").addEventListener("click", sauvegarderPrompts);
+}
+
+async function sauvegarderPrompts() {
+  const textareas = $$("#prompts-list textarea[data-prompt]");
+  for (const textarea of textareas) {
+    await fetch("/api/config/prompt", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cle: textarea.dataset.prompt, valeur: textarea.value }),
+    });
+  }
+  await chargerConfig();
+  alert("Prompts sauvegardés !");
+}
+
+async function resetConfig() {
+  if (!confirm("Réinitialiser toute la configuration ?")) return;
+  await fetch("/api/config/reset", { method: "POST" });
+  await chargerConfig();
+  frame("frame-config");
+}
+
+// ————— Clés API —————
 async function armer() {
   const texte = $("#cles").value.trim();
-  if (!texte && state.clesArmees) { frame("frame-prenom"); return; }
+  if (!texte && state.clesArmees) { 
+    frame(state.config?.config_complete ? "frame-question" : "frame-config"); 
+    return; 
+  }
   if (!texte) {
     $("#cles-etat").textContent = "Colle au moins une clé commençant par sk-.";
     $("#cles-etat").className = "form-note error";
@@ -297,10 +485,10 @@ async function armer() {
     if (!response.ok) throw new Error(data.erreur || "Clés refusées");
     $("#cles").value = "";
     afficherFlotte(data.stats);
-    $("#cles-etat").textContent = `${data.cles} clé(s) enregistrée(s) localement. La production réelle commencera avec la mission.`;
+    $("#cles-etat").textContent = `${data.cles} clé(s) enregistrée(s) localement.`;
     $("#cles-etat").className = "form-note success";
     await delai(450);
-    frame("frame-prenom");
+    frame(state.config?.config_complete ? "frame-question" : "frame-config");
   } catch (error) {
     $("#cles-etat").textContent = error.message;
     $("#cles-etat").className = "form-note error";
@@ -309,67 +497,24 @@ async function armer() {
   }
 }
 
-async function validerPrenom() {
-  const prenom = $("#prenom").value.trim();
-  if (!prenom) {
-    $("#prenom-etat").textContent = "Écris ton prénom pour continuer.";
-    $("#prenom-etat").className = "form-note error";
-    return;
-  }
-  $("#valider-prenom").disabled = true;
-  try {
-    const response = await fetch("/api/profil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prenom }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.erreur || "Prénom refusé");
-    state.prenom = data.prenom;
-    state.prenomSauve = data.prenom;
-    $("#prenom").value = data.prenom;
-    $("#prenom-affiche").textContent = state.prenom;
-    $("#prenom-etat").textContent = "Prénom enregistré localement.";
-    $("#prenom-etat").className = "form-note success";
-    $("#dialogue-intro").innerHTML = "";
-    frame("frame-dialogue");
-    await jouerIntroduction();
-  } catch (error) {
-    $("#prenom-etat").textContent = error.message;
-    $("#prenom-etat").className = "form-note error";
-  } finally {
-    $("#valider-prenom").disabled = false;
-  }
-}
-
-async function jouerIntroduction() {
-  const prenom = state.prenom || "ami";
-  const répliques = [
-    ["F", `C’est qui, ce ${prenom} ?`],
-    ["H", "Mon ange, je travaille. On est sérieux en Algérie, ne commence pas."],
-    ["F", "Toi, ne commence pas. Demande-lui ce qu’il veut."],
-    ["H", "Ok frère, tu veux quoi ?"],
-  ];
-  for (const [voix, texte] of répliques) {
-    dialogue(voix, texte);
-    parler(texte, voix);
-    await delai(1100);
-  }
-}
-
-function analyseItem(voix, titre, texte) {
-  if (!texte) return;
+// ————— Analyse de saisie : suggestions de prompts —————
+function suggestionItem(texte) {
   const item = document.createElement("div");
-  item.className = `analyse-item ${voix}`;
-  const strong = document.createElement("strong");
-  strong.textContent = titre;
-  const span = document.createElement("span");
-  span.textContent = texte;
-  item.append(strong, span);
+  item.className = "suggestion-item";
+  item.textContent = texte;
+  item.addEventListener("click", () => {
+    $("#question").value = texte;
+    $("#question").dispatchEvent(new Event("input"));
+    $("#question").focus();
+  });
   $("#analyse").appendChild(item);
 }
 
 async function analyserBrouillon() {
   const brouillon = $("#question").value.trim();
-  if (brouillon.length < 12 || !state.clesArmees || !state.prenom) return;
+  if (brouillon.length < 12 || !state.clesArmees) return;
   const sequence = ++state.analyseSequence;
-  $("#analyse").innerHTML = '<p class="muted">Les voix écoutent ton brouillon…</p>';
+  $("#analyse").innerHTML = '<p class="muted">L\'IA analyse ton brouillon…</p>';
   try {
     const response = await fetch("/api/brouillon/analyser", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -379,12 +524,11 @@ async function analyserBrouillon() {
     if (sequence !== state.analyseSequence) return;
     if (!response.ok) throw new Error(data.erreur || "Analyse indisponible");
     $("#analyse").innerHTML = "";
-    analyseItem("h", "IA homme · reformulation", data.question_reformulee || "Encore un peu de matière.");
-    (data.questions_femmes || []).forEach((question) => analyseItem("f", "IA femme · question parallèle", question));
-    analyseItem("f", "IA femme · prénom", data.analyse_prenom);
-    analyseItem("h", "IA homme · méthode", data.remarques_homme);
-    if (data.question_reformulee) parler(data.question_reformulee, "H");
-    if (data.questions_femmes?.[0]) parler(data.questions_femmes[0], "F");
+    if (data.suggestions && data.suggestions.length) {
+      data.suggestions.forEach((s) => suggestionItem(s));
+    } else {
+      $("#analyse").innerHTML = '<p class="muted">Continue d\'écrire pour obtenir des suggestions.</p>';
+    }
   } catch (error) {
     if (sequence === state.analyseSequence) $("#analyse").innerHTML = `<p class="muted">${esc(error.message)}</p>`;
   }
@@ -396,14 +540,13 @@ function questionSaisie() {
   state.analyseTimer = setTimeout(analyserBrouillon, 1800);
 }
 
+// ————— Mission —————
 async function lancer() {
   const question = $("#question").value.trim();
   if (!question) return;
   if (!state.clesArmees) { frame("frame-cles"); return; }
-  if (!state.prenom) {
-    frame("frame-prenom");
-    $("#prenom-etat").textContent = "Valide un nouveau prénom pour lancer la mission.";
-    $("#prenom-etat").className = "form-note error";
+  if (!state.config?.config_complete) {
+    frame("frame-config");
     return;
   }
   clearTimeout(state.analyseTimer);
@@ -452,8 +595,9 @@ $("#enrichir-memoire").addEventListener("click", async () => {
   if (response.ok) $("#observation").value = "";
 });
 
+// ————— Lecteur / animation —————
 async function decorSvg(scene) {
-  const decor = scene.decor || { type: "abstrait", palette: "algerie" };
+  const decor = scene.decor || { type: "abstrait", palette: "nuit" };
   const key = `${decor.type}/${decor.palette}`;
   if (!decors.has(key)) decors.set(key, await (await fetch(`/api/decor/${key}`)).text());
   return decors.get(key);
@@ -564,6 +708,7 @@ async function exporterFilm() {
 $("#export-mp4").addEventListener("click", exporterFilm);
 $("#p-export").addEventListener("click", exporterFilm);
 
+// ————— Connaissances & Médias —————
 function cartesStats(cible, stats) {
   const cartes = [
     ["Articles", stats.articles || 0],
@@ -656,7 +801,7 @@ async function testerMedias() {
 async function classerConnaissances() {
   const button = $("#kb-classifier");
   button.disabled = true;
-  $("#kb-etat").textContent = "L’IA range les articles…";
+  $("#kb-etat").textContent = "L'IA range les articles…";
   try {
     const response = await fetch("/api/connaissances/classer", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const data = await response.json();
@@ -670,13 +815,17 @@ async function classerConnaissances() {
   }
 }
 
+// ————— Thème —————
 function appliquerTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem("dz-theme", theme); } catch (_) {}
+  try { localStorage.setItem("star-theme", theme); } catch (_) {}
   $("#theme").textContent = theme === "nuit" ? "☀️" : "🌙";
 }
 
-$("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.prenom ? "frame-question" : state.clesArmees ? "frame-prenom" : "frame-cles"));
+// ————— Navigation —————
+$("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.config?.config_complete ? "frame-question" : state.clesArmees ? "frame-config" : "frame-cles"));
+$("#nav-config").addEventListener("click", () => frame("frame-config-avancee"));
+$("#nav-admin").addEventListener("click", async () => { frame("frame-admin"); await chargerAdmin(); });
 $("#nav-connaissances").addEventListener("click", async () => { frame("frame-connaissances"); await chargerConnaissances(); });
 $("#nav-medias").addEventListener("click", async () => { frame("frame-medias"); await chargerMedias(); });
 $("#kb-actualiser").addEventListener("click", chargerConnaissances);
@@ -686,6 +835,7 @@ $("#kb-search").addEventListener("keydown", (event) => { if (event.key === "Ente
 $("#tester-medias").addEventListener("click", testerMedias);
 $("#theme").addEventListener("click", () => appliquerTheme(document.documentElement.dataset.theme === "nuit" ? "lumiere" : "nuit"));
 
+// ————— Événements SSE —————
 const sources = new EventSource("/api/events");
 sources.onmessage = (event) => {
   const ev = JSON.parse(event.data);
@@ -694,6 +844,12 @@ sources.onmessage = (event) => {
       log(ev.texte, "sys"); mode("CLÉS ENREGISTRÉES"); break;
     case "alerte":
       log(ev.texte, "err"); mode("CLÉS REQUISES"); break;
+    case "config_requise":
+      log(ev.texte, "err"); break;
+    case "config":
+      state.config = ev.config;
+      appliquerConfig(ev.config);
+      break;
     case "profil":
       state.prenomSauve = ev.prenom || state.prenomSauve;
       if (state.prenom) $("#prenom-affiche").textContent = state.prenom;
@@ -728,10 +884,12 @@ sources.onmessage = (event) => {
   }
 };
 
+// ————— Événements —————
 $("#armer").addEventListener("click", armer);
-$("#valider-prenom").addEventListener("click", validerPrenom);
-$("#prenom").addEventListener("keydown", (event) => { if (event.key === "Enter") validerPrenom(); });
-$("#aller-question").addEventListener("click", () => frame("frame-question"));
+$("#valider-config").addEventListener("click", validerConfig);
+$("#sauvegarder-config").addEventListener("click", sauvegarderConfigAvancee);
+$("#reset-config").addEventListener("click", resetConfig);
+$("#cfg-prenom").addEventListener("keydown", (event) => { if (event.key === "Enter") validerConfig(); });
 $("#go").addEventListener("click", lancer);
 $("#question").addEventListener("input", questionSaisie);
 $("#analyser-maintenant").addEventListener("click", analyserBrouillon);
@@ -741,37 +899,28 @@ $("#voix").addEventListener("click", () => {
   if (!state.voixActive) arreterParole();
 });
 
+// ————— Initialisation —————
 let themeInitial = "nuit";
-try { themeInitial = localStorage.getItem("dz-theme") || "nuit"; } catch (_) {}
+try { themeInitial = localStorage.getItem("star-theme") || "nuit"; } catch (_) {}
 appliquerTheme(themeInitial);
 rafraichirStats();
 
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("button");
-  if (!button || !state.voixActive || !("speechSynthesis" in window)) return;
-  if (button.id === "voix" && !state.voixActive) return;
-  const texte = state.prenom ? `${state.prenom}, vive l’Algérie !` : "Vive l’Algérie !";
-  state.fileTTS.unshift({ texte, voix: "F" });
-  if (state.fileTTS.length > 5) state.fileTTS = state.fileTTS.slice(0, 5);
-  viderFileTTS();
-});
-
-Promise.all([fetch("/api/flotte").then((response) => response.json()), fetch("/api/profil").then((response) => response.json())])
-  .then(([flotte, profil]) => {
-    state.prenomSauve = profil.prenom || "";
-    state.prenom = "";
-    $("#prenom").value = "";
-    $("#prenom").placeholder = state.prenomSauve ? "Nouveau prénom pour cette session" : "Ex. : Amine";
-    $("#prenom-affiche").textContent = "ami";
-    if (flotte.armee) {
-      afficherFlotte(flotte.cles);
-      $("#prenom-etat").textContent = "Clés mémorisées. Valide un nouveau prénom ; l’ancien ne sera pas utilisé pour la voix.";
-      $("#prenom-etat").className = "form-note success";
-      frame("frame-prenom");
+Promise.all([
+  fetch("/api/flotte").then((r) => r.json()),
+  fetch("/api/config").then((r) => r.json()),
+]).then(([flotte, config]) => {
+  state.config = config;
+  appliquerConfig(config);
+  if (flotte.armee) {
+    afficherFlotte(flotte.cles);
+    if (config.config_complete) {
+      frame("frame-question");
     } else {
-      mode("CLÉS REQUISES");
-      frame("frame-cles");
+      frame("frame-config");
     }
-  })
-  .catch(() => { mode("SERVEUR LOCAL"); frame("frame-cles"); });
-rafraichirHistorique();
+  } else {
+    mode("CLÉS REQUISES");
+    frame("frame-cles");
+  }
+  rafraichirHistorique();
+}).catch(() => { mode("SERVEUR LOCAL"); frame("frame-cles"); });
