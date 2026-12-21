@@ -1,0 +1,211 @@
+[
+  {
+    "id": "le_monde",
+    "nom": "Le Monde",
+    "pays": "France",
+    "langue": "fr",
+    "site": "https://www.lemonde.fr",
+    "flux": "https://www.lemonde.fr/rss/une.xml",
+    "fiabilite": 5,
+    "priorite": 96,
+    "description": "Quotidien français de référence, actualité nationale et internationale."
+  },
+  {
+    "id": "franceinfo",
+    "nom": "franceinfo",
+    "pays": "France",
+    "langue": "fr",
+    "site": "https://www.franceinfo.fr",
+    "flux": "https://www.franceinfo.fr/titres.rss",
+    "fiabilite": 5,
+    "priorite": 95,
+    "description": "Service public d'information en continu et titres RSS."
+  },
+  {
+    "id": "rfi",
+    "nom": "RFI",
+    "pays": "France",
+    "langue": "fr",
+    "site": "https://www.rfi.fr",
+    "flux": "https://www.rfi.fr/fr/rss",
+    "fiabilite": 5,
+    "priorite": 94,
+    "description": "Radio France Internationale, actualité et analyse internationale."
+  },
+  {
+    "id": "tsa_algerie",
+    "nom": "TSA Algérie",
+    "pays": "Algérie",
+    "langue": "fr",
+    "site": "https://www.tsa-algerie.com",
+    "flux": "https://www.tsa-algerie.com/feed/",
+    "fiabilite": 4,
+    "priorite": 95,
+    "description": "Média algérien francophone d'actualité, économie et société."
+  },
+  {
+    "id": "liberte_algerie",
+    "nom": "Liberté Algérie",
+    "pays": "Algérie",
+    "langue": "fr",
+    "site": "https://www.liberte-algerie.com",
+    "flux": "https://www.liberte-algerie.com/feed",
+    "fiabilite": 4,
+    "priorite": 92,
+    "description": "Quotidien algérien national, politique, culture et société."
+  },
+  {
+    "id": "el_watan",
+    "nom": "El Watan",
+    "pays": "Algérie",
+    "langue": "fr",
+    "site": "https://www.elwatan.com",
+    "flux": "https://feeds.feedburner.com/elwatan/4pwdGeU2mTa",
+    "fiabilite": 4,
+    "priorite": 90,
+    "description": "Quotidien algérien francophone ; flux public via Feedburner."
+  },
+  {
+    "id": "euronews_fr",
+    "nom": "Euronews France",
+    "pays": "Europe",
+    "langue": "fr",
+    "site": "https://fr.euronews.com",
+    "flux": "https://fr.euronews.com/rss?level=tag&name=france",
+    "fiabilite": 4,
+    "priorite": 90,
+    "description": "Actualité européenne et internationale en français."
+  },
+  {
+    "id": "the_guardian",
+    "nom": "The Guardian — World",
+    "pays": "Royaume-Uni / Europe",
+    "langue": "en",
+    "site": "https://www.theguardian.com",
+    "flux": "https://www.theguardian.com/world/rss",
+    "fiabilite": 5,
+    "priorite": 91,
+    "description": "Presse internationale britannique, rubrique monde."
+  },
+  {
+    "id": "courrier_international_dz",
+    "nom": "Courrier international — Algérie",
+    "pays": "France / Algérie",
+    "langue": "fr",
+    "site": "https://www.courrierinternational.com",
+    "flux": "https://www.courrierinternational.com/feed/rubrique/algerie/rss.xml",
+    "fiabilite": 4,
+    "priorite": 88,
+    "description": "Revue de presse internationale dédiée à l'Algérie."
+  },
+  {
+    "id": "le_figaro",
+    "nom": "Le Figaro",
+    "pays": "France",
+    "langue": "fr",
+    "site": "https://www.lefigaro.fr",
+    "flux": "https://www.lefigaro.fr/rss/figaro_actualites.xml",
+    "fiabilite": 4,
+    "priorite": 88,
+    "description": "Quotidien français, actualités générales."
+  },
+  {
+    "id": "liberation",
+    "nom": "Libération — International",
+    "pays": "France",
+    "langue": "fr",
+    "site": "https://www.liberation.fr",
+    "flux": "https://www.liberation.fr/arc/outboundfeeds/rss-all/category/international/?outputType=xml",
+    "fiabilite": 4,
+    "priorite": 86,
+    "description": "Quotidien français, flux international."
+  },
+  {
+    "id": "dzairworld",
+    "nom": "DzairWorld",
+    "pays": "Algérie / diaspora",
+    "langue": "fr",
+    "site": "https://www.dzairworld.com",
+    "flux": "https://www.dzairworld.com/feed/",
+    "fiabilite": 3,
+    "priorite": 82,
+    "description": "Actualité algérienne et diaspora, lecture croisée nécessaire."
+  },
+  {
+    "id": "algerie_patriotique",
+    "nom": "Algérie Patriotique",
+    "pays": "Algérie / international",
+    "langue": "fr",
+    "site": "https://algeriepatriotique.com",
+    "flux": "https://algeriepatriotique.com/feed/",
+    "fiabilite": 3,
+    "priorite": 78,
+    "description": "Média algérien à ligne éditoriale ; toujours croiser les faits."
+  },
+  {
+    "id": "maghrebi",
+    "nom": "Maghrebi",
+    "pays": "Maghreb",
+    "langue": "en",
+    "site": "https://maghrebi.org",
+    "flux": "https://maghrebi.org/feed/",
+    "fiabilite": 2,
+    "priorite": 55,
+    "description": "Agrégateur et opinions maghrébines ; source secondaire."
+  },
+  {
+    "id": "aps",
+    "nom": "APS — Agence de presse algérienne",
+    "pays": "Algérie",
+    "langue": "fr",
+    "site": "https://www.aps.dz",
+    "flux": "https://feeds.feedburner.com/aps-algerie",
+    "fiabilite": 5,
+    "priorite": 98,
+    "description": "Agence de presse publique algérienne ; flux à revalider."
+  },
+  {
+    "id": "el_moudjahid",
+    "nom": "El Moudjahid",
+    "pays": "Algérie",
+    "langue": "fr",
+    "site": "https://elmoudjahid.com",
+    "flux": "https://elmoudjahid.com/rss",
+    "fiabilite": 4,
+    "priorite": 93,
+    "description": "Quotidien national algérien ; accès RSS à revalider."
+  },
+  {
+    "id": "algerie_patriote",
+    "nom": "Algérie Patriote",
+    "pays": "Algérie",
+    "langue": "fr",
+    "site": "https://www.algerie-patriote.com",
+    "flux": "https://www.algerie-patriote.com/feed/",
+    "fiabilite": 3,
+    "priorite": 75,
+    "description": "Média algérien ; flux historique à revalider."
+  },
+  {
+    "id": "courrier_algerie",
+    "nom": "Le Courrier d'Algérie",
+    "pays": "Algérie",
+    "langue": "fr",
+    "site": "https://www.courrier-algerie.com",
+    "flux": "https://www.courrier-algerie.com/feed/",
+    "fiabilite": 3,
+    "priorite": 72,
+    "description": "Média algérien francophone ; flux à revalider."
+  },
+  {
+    "id": "maghreb_emergent",
+    "nom": "Maghreb Émergent",
+    "pays": "Maghreb",
+    "langue": "fr",
+    "site": "https://www.maghreb-emergent.info",
+    "flux": "https://www.maghreb-emergent.info/feed/",
+    "fiabilite": 3,
+    "priorite": 70,
+    "description": "Actualité maghrébine ; flux à revalider."
+  }
+]

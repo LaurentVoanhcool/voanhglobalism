@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="nuit">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DZ-STAR-IA — Vive l’Algérie</title>
+<link rel="stylesheet" href="/hud.css">
+<script src="/vendor/chart.umd.min.js"></script>
+</head>
+<body>
+<div class="fond-motif" aria-hidden="true"></div>
+<header class="topbar">
+  <div class="brand">
+    <img src="/assets/drapeau-algerie.svg" alt="Drapeau algérien" class="brand-flag">
+    <div><strong>DZ<span>STAR</span>IA</strong><small>la mémoire algérienne</small></div>
+  </div>
+  <nav class="nav-options" aria-label="Options du tableau de bord">
+    <button id="nav-atelier" type="button">Atelier</button>
+    <button id="nav-connaissances" type="button">Connaissances <span id="kb-count" class="nav-count">0</span></button>
+    <button id="nav-medias" type="button">Médias</button>
+    <button id="theme" type="button" title="Changer de thème">🌙</button>
+  </nav>
+  <div id="mode" class="status"><i class="red-dot"></i><span>EN ATTENTE</span></div>
+  <button id="voix" class="sound-button" type="button">🔊 Voix : ON</button>
+</header>
+
+<main id="app">
+  <div id="chargement" class="chargement"><i class="red-dot large"></i><span>Vive l’Algérie !</span></div>
+  <section id="frame-cles" class="frame" aria-labelledby="titre-cles">
+    <div class="welcome">
+      <img src="/assets/drapeau-algerie-anime.gif" alt="Drapeau algérien animé" class="welcome-flag">
+      <i class="red-dot large"></i>
+      <p class="eyebrow">DZ-STAR-IA · PRODUCTION RÉELLE</p>
+      <h1 id="titre-cles">Vive l’Algérie,<br><em>la mecque de la résistance !</em></h1>
+      <p class="lead">Avant de commencer, ajoute tes clés API Agnes.<br>Elles resteront sur ta machine.</p>
+    </div>
+    <div class="card form-card">
+      <label for="cles">Clés API Agnes</label>
+      <textarea id="cles" rows="6" placeholder="Colle ici tes clés, une par ligne&#10;sk-…&#10;ou label|rpm|sk-…"></textarea>
+      <button id="armer" class="primary" type="button">VALIDER MES CLÉS</button>
+      <p id="cles-etat" class="form-note" aria-live="polite"></p>
+      <details class="tutorial">
+        <summary>Tutoriel : obtenir une clé API Agnes gratuite avec un compte Gmail</summary>
+        <ol>
+          <li>Crée ou utilise un compte Gmail.</li>
+          <li>Ouvre le tableau de bord <a href="https://apihub.agnes-ai.com/" target="_blank" rel="noopener">Agnes AI</a> et crée ton compte.</li>
+          <li>Dans la section API keys, crée une nouvelle clé si ton offre gratuite le permet.</li>
+          <li>Copie la clé commençant par <code>sk-</code>, colle-la ci-dessus et valide.</li>
+        </ol>
+        <p>Les quotas gratuits dépendent du compte et peuvent changer. Ne partage jamais tes clés.</p>
+      </details>
+    </div>
+  </section>
+
+  <section id="frame-prenom" class="frame" aria-labelledby="titre-prenom">
+    <div class="welcome compact">
+      <i class="red-dot large"></i>
+      <p class="eyebrow">BIENVENUE CHEZ TOI</p>
+      <h1 id="titre-prenom">Comment l’IA doit-elle<br><em>t’appeler ?</em></h1>
+      <p class="lead">Ta voix et ton prénom resteront dans ce navigateur et ton dossier local.</p>
+    </div>
+    <div class="card form-card narrow">
+      <label for="prenom">Ton prénom</label>
+      <input id="prenom" type="text" maxlength="40" autocomplete="given-name" placeholder="Ex. : Amine">
+      <button id="valider-prenom" class="primary" type="button">VALIDER MON PRÉNOM</button>
+      <p id="prenom-etat" class="form-note" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="frame-dialogue" class="frame" aria-labelledby="titre-dialogue">
+    <div class="card dialogue-card">
+      <p class="eyebrow">FRAME 3 · LA RENCONTRE</p>
+      <h1 id="titre-dialogue">On est sérieux en Algérie.</h1>
+      <div id="dialogue-intro" class="dialogue-lines" aria-live="polite"></div>
+      <button id="aller-question" class="primary" type="button">ALLER À MA QUESTION</button>
+    </div>
+  </section>
+
+  <section id="frame-question" class="frame" aria-labelledby="titre-question">
+    <div class="question-heading">
+      <p class="eyebrow">FRAME 4 · TON PROJET</p>
+      <h1 id="titre-question">Quelle est votre question, <span id="prenom-affiche">ami</span> ?</h1>
+      <p class="lead">Dis-nous si tu es <strong>tordu</strong> ou <strong>fier algérien</strong>.</p>
+    </div>
+    <div class="question-layout">
+      <div class="card form-card question-card">
+        <label for="question">Ta question ou ton projet</label>
+        <textarea id="question" rows="9" placeholder="Écris ta demande exacte… plus tu donnes de contexte, plus l’article sera précis."></textarea>
+        <div class="question-actions">
+          <button id="go" class="primary" type="button">CRÉER MON ARTICLE ALGÉRIEN</button>
+          <span id="compteur-texte">0 caractère</span>
+        </div>
+        <p class="form-note">Pendant l’écriture, les deux voix reformulent ta demande et posent des questions utiles.</p>
+      </div>
+      <div class="card analyse-card">
+        <div class="analyse-title"><span>LA CONVERSATION PENDANT QUE TU ÉCRIS</span><button id="analyser-maintenant" type="button" title="Lancer l’analyse">↻</button></div>
+        <div id="analyse" class="analyse-lines"><p class="muted">Commence à écrire : les voix analysent ta demande.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="frame-mission" class="frame" aria-labelledby="titre-mission">
+    <div class="mission-top">
+      <div><p class="eyebrow">ATELIER DZ-STAR-IA</p><h1 id="titre-mission">Ton article prend vie.</h1></div>
+      <div id="mission-status" class="status"><i class="red-dot"></i><span>EN COURS</span></div>
+    </div>
+    <div class="mission-grid">
+      <aside class="card mission-side">
+        <h2>Le fil de l’IA</h2>
+        <div id="flux" class="flux" aria-live="polite"></div>
+        <h2>Plan</h2>
+        <div id="plan" class="plan"></div>
+        <h2>Clés actives</h2>
+        <div id="flotte" class="flotte"></div>
+      </aside>
+      <article class="card article-card">
+        <div id="livrable" class="livrable"><p class="muted">L’article apparaîtra ici, entièrement mis en page.</p></div>
+        <div id="charts" class="charts"></div>
+        <p id="data-note" class="data-note"></p>
+        <div id="actions-livrable" class="actions-livrable hidden">
+          <button id="animer" class="secondary" type="button">▶ ANIMER L’ÉMISSION</button>
+          <button id="export-mp4" class="secondary" type="button">⬇ EXPORTER EN MP4</button>
+          <div class="format-buttons" aria-label="Format de l’export">
+            <button id="format-portrait" class="active" type="button">📱 Portrait TikTok 9:16</button>
+            <button id="format-paysage" type="button">🖥 Paysage 16:9</button>
+          </div>
+          <p id="export-etat" class="form-note"></p>
+        </div>
+        <details id="memoire-bloc" class="memory-block hidden">
+          <summary>Enrichir la mémoire « qu’est-ce qu’un vrai Algérien ? »</summary>
+          <p>Ajoute une valeur, une leçon ou une précision pour les prochains articles.</p>
+          <textarea id="observation" rows="3" placeholder="Ex. : privilégier l’écoute et le respect des femmes…"></textarea>
+          <button id="enrichir-memoire" class="secondary" type="button">ENRICHIR LA MÉMOIRE</button>
+          <p id="memoire-etat" class="form-note"></p>
+        </details>
+        <details id="reecriture" class="memory-block hidden">
+          <summary>Réécrire avec mémoire</summary>
+          <textarea id="reecriture-consignes" rows="3" placeholder="Tes consignes de réécriture…"></textarea>
+          <button id="reecriture-go" class="secondary" type="button">RÉÉCRIRE</button>
+        </details>
+      </article>
+      <aside class="card mission-side">
+        <h2>Archive</h2>
+        <div id="historique" class="historique"></div>
+      </aside>
+    </div>
+  </section>
+  <section id="frame-connaissances" class="frame" aria-labelledby="titre-connaissances">
+    <div class="section-heading">
+      <div><p class="eyebrow">MÉMOIRE DOCUMENTAIRE</p><h1 id="titre-connaissances">Base de connaissances</h1><p class="lead">Les articles lus, leurs sources et leurs catégories, rangés par l’IA.</p></div>
+      <button id="kb-actualiser" class="secondary" type="button">↻ Actualiser</button>
+    </div>
+    <div class="stats-grid" id="kb-stats"></div>
+    <div class="card kb-toolbar">
+      <input id="kb-search" type="search" placeholder="Rechercher dans la base…">
+      <select id="kb-category" aria-label="Filtrer par catégorie"><option value="">Toutes les catégories</option></select>
+      <button id="kb-classifier" class="primary" type="button">CLASSER AVEC L’IA</button>
+    </div>
+    <p id="kb-etat" class="form-note"></p>
+    <div id="connaissances" class="kb-grid"></div>
+  </section>
+
+  <section id="frame-medias" class="frame" aria-labelledby="titre-medias">
+    <div class="section-heading">
+      <div><p class="eyebrow">Radar des sources · RSS / Atom</p><h1 id="titre-medias">Médias & disponibilité</h1><p class="lead">Flux publics français, européens et algériens, mesurés et priorisés sans clé API.</p></div>
+      <button id="tester-medias" class="secondary" type="button">TESTER LES FLUX</button>
+    </div>
+    <div class="stats-grid" id="media-stats"></div>
+    <div class="card media-note"><strong>Comment le radar choisit :</strong> fiabilité éditoriale indicative + priorité du média + disponibilité mesurée. Les flux indisponibles ne sont pas utilisés ; les articles sont dédupliqués et notés par pertinence.</div>
+    <div id="media-list" class="media-list"></div>
+  </section>
+</main>
+
+<div id="parole" class="parole" aria-live="polite"><span class="red-dot"></span><span id="parole-texte">Les voix de l’IA apparaîtront ici.</span></div>
+
+<div id="player" class="player hidden" role="dialog" aria-modal="true" aria-label="Animation de l’article">
+  <div class="player-box">
+    <div id="stage" class="stage portrait">
+      <div id="scene-decor"></div>
+      <img id="scene-img" alt="Illustration de la scène">
+      <svg id="ornement" viewBox="0 0 600 60" aria-hidden="true">
+        <line x1="40" y1="30" x2="560" y2="30" class="line-draw"/>
+        <circle cx="300" cy="30" r="5" class="line-point"/>
+        <line x1="270" y1="30" x2="330" y2="30" class="line-draw l2"/>
+      </svg>
+      <div id="scene-texte"></div>
+    </div>
+    <div class="player-progress"><div id="player-progression"></div></div>
+    <div class="player-controls">
+      <button id="p-avant" type="button" title="Scène précédente">⏮</button>
+      <button id="p-play" type="button" title="Lecture ou pause">▶</button>
+      <button id="p-suivant" type="button" title="Scène suivante">⏭</button>
+      <span id="p-compteur">0 / 0</span>
+      <button id="p-portrait" class="active" type="button" title="Portrait TikTok">📱</button>
+      <button id="p-paysage" type="button" title="Paysage">🖥</button>
+      <button id="p-export" type="button" title="Exporter en MP4">🎬 MP4</button>
+      <button id="p-fermer" type="button" title="Fermer">✕</button>
+    </div>
+  </div>
+</div>
+<script src="/hud.js"></script>
+</body>
+</html>

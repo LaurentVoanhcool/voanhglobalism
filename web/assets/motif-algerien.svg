@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+  <defs>
+    <pattern id="motif" width="90" height="90" patternUnits="userSpaceOnUse">
+      <path d="M45 4 56 34 86 45 56 56 45 86 34 56 4 45 34 34Z" fill="none" stroke="#006233" stroke-width="2" opacity=".22"/>
+      <circle cx="45" cy="45" r="8" fill="none" stroke="#d21034" stroke-width="2" opacity=".2"/>
+      <path d="M0 0 90 90M90 0 0 90" stroke="#c49a3a" stroke-width="1" opacity=".12"/>
+      <animateTransform attributeName="patternTransform" type="rotate" from="0 45 45" to="360 45 45" dur="90s" repeatCount="indefinite"/>
+    </pattern>
+  </defs>
+  <rect width="180" height="180" fill="url(#motif)"/>
+</svg>
