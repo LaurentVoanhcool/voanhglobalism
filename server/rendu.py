@@ -1,9 +1,6 @@
-"""STARTRECK — le film en MP4 : chaque scène du manifest est rendue par
-ffmpeg (image Agnes avec zoom Ken Burns, sinon dégradé aux couleurs de la
-palette, texte de la scène incrusté en bas), puis les segments sont
-concaténés en un seul film. Portrait TikTok 1080x1920 par défaut, paysage
-1920x1080 en option. ffmpeg est installé par STARSHIP.bat ; la vidéo est
-muette (les deux voix sont celles du navigateur, non exportables)."""
+"""STARTRECK — le film MP4 : scènes SVG animées, images Agnes, texte et
+narration locale optionnelle (espeak ou flite), puis concaténation FFmpeg.
+Portrait TikTok 1080x1920 par défaut, paysage 1920x1080 en option."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +8,7 @@ import shutil
 import textwrap
 from pathlib import Path
 
-from . import fleet, scenes
+from . import animation, fleet, scenes
 
 FPS = 30
 FORMATS = {"portrait": (1080, 1920), "paysage": (1920, 1080)}
@@ -130,9 +127,7 @@ async def _lancer(ffmpeg: str, args: list[str]) -> None:
 
 async def exporter(manifest: list[dict], mission_id: int, format_: str,
                    publier) -> Path:
-    """Rend le film complet du manifest : un segment par scène, concaténés.
-    `publier(ev)` reçoit la progression ; lève une exception en cas d'échec
-    (ffmpeg absent, encodage impossible)."""
+    """Rend les scènes SVG/image avec zoom, texte et narration locale si disponible."""
     ffmpeg = trouver_ffmpeg()
     if not ffmpeg:
         raise RuntimeError("ffmpeg introuvable : relance STARSHIP.bat (il "
@@ -145,13 +140,31 @@ async def exporter(manifest: list[dict], mission_id: int, format_: str,
     police = trouver_police()
     segments: list[Path] = []
     total = len(manifest)
+    narrations: list[Path | None] = [None] * total
+    audio = animation.tts_disponible() is not None
     try:
+        if audio:
+            for i, sc in enumerate(manifest):
+                narrations[i] = animation.narration(
+                    str(sc.get("texte") or ""), travail / f"voix_{i:03d}.wav", _duree(sc.get("texte", ""), sc.get("role", "")),
+                )
+                if narrations[i] is None:
+                    audio = False
+                    narrations = [None] * total
+                    break
         for i, sc in enumerate(manifest):
             fichier_txt = travail / f"txt_{i}.txt"
-            filtres, duree = _filtres(sc, i, (W, H), police, fichier_txt)
+            svg_png = travail / f"scene_{i:03d}.png"
+            svg_utilise = animation.image_scene(sc, svg_png, W, H) is not None
+            sc_rendu = dict(sc)
+            img = fleet.MEDIA / sc["image"] if sc.get("image") else None
+            if svg_utilise:
+                img = svg_png
+                sc_rendu["image"] = str(img.relative_to(fleet.MEDIA))
+            filtres, duree = _filtres(sc_rendu, i, (W, H), police,
+                                      None if svg_utilise else fichier_txt)
             segment = travail / f"seg_{i:03d}.mp4"
             args = ["-y", "-hide_banner", "-loglevel", "error"]
-            img = fleet.MEDIA / sc["image"] if sc.get("image") else None
             if img and img.exists():
                 args += ["-i", str(img)]
             else:
@@ -162,24 +175,23 @@ async def exporter(manifest: list[dict], mission_id: int, format_: str,
                         f":c0=0x{palette['ciel2'][1:]}:c1=0x{palette['ciel1'][1:]}"
                         f":x0=0:y0=0:x1=0:y1={H}:d={duree:.2f}:r={FPS}")
                 args += ["-f", "lavfi", "-t", f"{duree:.2f}", "-i", fond]
-            args += ["-filter_complex", f"[0:v]{filtres}[v]",
-                     "-map", "[v]", "-t", f"{duree:.2f}",
-                     "-r", str(FPS), "-c:v", "libx264",
-                     "-pix_fmt", "yuv420p", "-preset", "veryfast",
-                     "-crf", "21", str(segment)]
+            if audio and narrations[i] is not None:
+                args += ["-i", str(narrations[i])]
+            args += ["-filter_complex", f"[0:v]{filtres}[v]", "-map", "[v]"]
+            if audio and narrations[i] is not None:
+                args += ["-map", "1:a", "-c:a", "aac", "-af", "apad"]
+            args += ["-t", f"{duree:.2f}", "-r", str(FPS), "-c:v", "libx264",
+                     "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "21", str(segment)]
             await _lancer(ffmpeg, args)
             segments.append(segment)
-            await publier({"type": "export", "mission": mission_id,
-                           "format": format_, "statut": "encours",
-                           "fait": i + 1, "total": total})
+            await publier({"type": "export", "mission": mission_id, "format": format_,
+                           "statut": "encours", "fait": i + 1, "total": total, "audio": audio})
         liste = travail / "liste.txt"
-        liste.write_text("".join(f"file '{seg.name}'\n"
-                                 for seg in segments), encoding="utf-8")
+        liste.write_text("".join(f"file '{seg.name}'\n" for seg in segments), encoding="utf-8")
         film = dossier / f"film_{format_}.mp4"
         await _lancer(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error",
-                               "-f", "concat", "-safe", "0", "-i",
-                               str(liste), "-c", "copy",
-                               "-movflags", "+faststart", str(film)])
+                               "-f", "concat", "-safe", "0", "-i", str(liste),
+                               "-c", "copy", "-movflags", "+faststart", str(film)])
     finally:
         shutil.rmtree(travail, ignore_errors=True)
     if not film.exists():

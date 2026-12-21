@@ -130,21 +130,20 @@ if not exist ".venv" (
   echo [*] Environnement Python existant.
 )
 
-".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx, pydantic" >nul 2>nul
+".venv\Scripts\python.exe" -c "import hashlib,importlib.util,pathlib,sys; p=pathlib.Path('requirements.txt'); s=pathlib.Path('.venv/requirements.sha256'); h=hashlib.sha256(p.read_bytes()).hexdigest(); deps=all(importlib.util.find_spec(x) for x in ('fastapi','uvicorn','httpx','pydantic')); sys.exit(0 if s.exists() and s.read_text().strip()==h and deps else 1)" >nul 2>nul
+if not errorlevel 1 goto :deps_ok
+
+echo [*] Verification ou installation des dependances...
+".venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
+".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
 if errorlevel 1 (
-  echo [*] Installation des dependances...
-  ".venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
-  ".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
-  if errorlevel 1 (
-    ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx" >nul 2>nul
-    if errorlevel 1 (
-      echo [X] Echec de l'installation des dependances.
-      pause & exit /b 1
-    )
-  )
-) else (
-  echo [*] Dependances deja installees.
+  echo [X] Echec de l'installation des dependances.
+  pause & exit /b 1
 )
+".venv\Scripts\python.exe" -c "import hashlib,pathlib; pathlib.Path('.venv/requirements.sha256').write_text(hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(),encoding='utf-8')"
+
+:deps_ok
+echo [*] Dependances deja a jour.
 
 set "FFBIN=%LOCALAPPDATA%\STAR-IA\ffmpeg\bin"
 if exist "%FFBIN%\ffmpeg.exe" goto :ffmpeg_ok

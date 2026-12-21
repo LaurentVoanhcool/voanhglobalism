@@ -1,12 +1,8 @@
-"""STARTRECK — flotte de clés API Agnes (production réelle, aucun mode
-démo) : chaque clé a son RPM propre (fenêtre glissante de 60 s), son
-parallélisme, son circuit breaker ; le maître distribue les appels en
-round-robin équitable. Les réponses tronquées (finish_reason « length »)
-sont poursuivies et fusionnées ; les images passent par
-/images/generations (b64) avec un quota image séparé par clé. Les clés se
-chargent depuis l'environnement, cles.json (recherché à plusieurs
-endroits), la base BIGONE voisine, ou COLLÉES DIRECTEMENT dans le HUD
-(armement à chaud + sauvegarde automatique)."""
+"""Flotte Agnes : quotas et parallélisme par clé, modèles découverts et images dédiées.
+
+Les clés restent locales. Le fichier de sauvegarde est créé avec des permissions
+restrictives et ne contient jamais de journalisation des secrets.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -41,11 +37,16 @@ SK_RE = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
 
 
 class Cle:
-    def __init__(self, label: str, api_key: str, rpm: int):
+    def __init__(self, label: str, api_key: str, rpm: int, parallel: int | None = None,
+                 modeles: list[str] | None = None, image_modele: str | None = None,
+                 image_rpm: int | None = None):
         self.label = label
         self.api_key = api_key
-        self.rpm = max(1, rpm)
-        self.parallel = PARALLEL_PAR_CLE
+        self.rpm = max(1, int(rpm))
+        self.parallel = max(1, int(parallel or PARALLEL_PAR_CLE))
+        self.modeles = list(modeles or [])
+        self.image_modele = image_modele or IMAGE_MODEL
+        self.image_rpm = max(1, int(image_rpm or IMAGE_RPM_PAR_CLE))
         self.fenetre: list[float] = []
         self.img_fenetre: list[float] = []
         self.en_vol = 0
@@ -67,7 +68,6 @@ class Cle:
                 and self.rpm_utilise(now) < self.rpm)
 
     def attente(self, now: float) -> float:
-        """Secondes à attendre avant que cette clé redevienne utilisable."""
         q = max(0.0, self.quarantaine_jusqua - now)
         if q > 0:
             return q
@@ -76,6 +76,42 @@ class Cle:
             return max(0.05, RPM_WINDOW - (now - plus_ancien))
         return 0.0
 
+    def serialisable(self) -> dict:
+        return {
+            "label": self.label, "api_key": self.api_key, "rpm": self.rpm,
+            "parallel": self.parallel, "modeles": self.modeles,
+            "image_modele": self.image_modele, "image_rpm": self.image_rpm,
+        }
+
+
+def _cle_depuis(entree) -> Cle | None:
+    if isinstance(entree, Cle):
+        return entree
+    if isinstance(entree, dict):
+        cle = str(entree.get("api_key") or entree.get("key") or "").strip()
+        if not cle:
+            return None
+        modeles = entree.get("modeles") or entree.get("models") or []
+        if isinstance(modeles, str):
+            modeles = [m.strip() for m in modeles.split(",") if m.strip()]
+        return Cle(
+            str(entree.get("label") or "cle"), cle,
+            max(1, int(entree.get("rpm") or entree.get("rpm_limit") or RPM_DEFAUT)),
+            entree.get("parallel"), modeles,
+            entree.get("image_modele") or entree.get("image_model"),
+            entree.get("image_rpm"),
+        )
+    if isinstance(entree, (list, tuple)) and len(entree) >= 2:
+        label, cle = str(entree[0] or "cle"), str(entree[1] or "").strip()
+        if not cle:
+            return None
+        rpm = int(entree[2]) if len(entree) > 2 and str(entree[2]).isdigit() else RPM_DEFAUT
+        parallel = int(entree[3]) if len(entree) > 3 and str(entree[3]).isdigit() else None
+        modeles = entree[4] if len(entree) > 4 and isinstance(entree[4], (list, tuple)) else None
+        image_modele = entree[5] if len(entree) > 5 else None
+        return Cle(label, cle, rpm, parallel, list(modeles or []), image_modele)
+    return None
+
 
 class Flotte:
     def __init__(self) -> None:
@@ -83,37 +119,30 @@ class Flotte:
         self.client: httpx.AsyncClient | None = None
         self.origine = ""
 
-    # ————— chargement —————
     def charger(self) -> int:
-        cles: list[tuple[str, str, int]] = []
+        entrees = []
         cru = os.environ.get("STARTRECK_API_KEYS", "")
         if cru:
-            cles = parser_cles(cru)
-        if not cles:
-            cles, self.origine = self._cles_fichier()
-        if not cles:
-            cles = self._cles_bigone()
-        self.cles = [Cle(label, cle, rpm) for label, cle, rpm in cles]
+            entrees = parser_cles(cru)
+        if not entrees:
+            entrees, self.origine = self._cles_fichier()
+        if not entrees:
+            entrees = self._cles_bigone()
+        self.cles = [cle for entree in entrees if (cle := _cle_depuis(entree))]
         return len(self.cles)
 
     def armer_texte(self, texte: str) -> int:
-        """Arme la flotte depuis un texte collé dans le HUD (une clé par
-        ligne, format libre : « sk-… » ou « label|rpm|sk-… »), et sauvegarde
-        automatiquement dans cles.json pour survivre au redémarrage ET au
-        retéléchargement du .bat (sauvegarde hors du dossier extrait)."""
-        cles = parser_cles(texte)
+        entrees = parser_cles(texte)
+        cles = [cle for entree in entrees if (cle := _cle_depuis(entree))]
         if not cles:
             return 0
-        self.cles = [Cle(label, cle, rpm) for label, cle, rpm in cles]
+        self.cles = cles
         self.origine = "collées dans le HUD"
         self._sauvegarder(cles)
-        return len(self.cles)
+        return len(cles)
 
     @staticmethod
     def _chemin_sauvegarde() -> Path:
-        """L'endroit stable : PROFILE\\STARTRECK\\cles.json — jamais dans le
-        dossier extrait (bigone-main), que le .bat écrase à chaque mise à
-        jour."""
         dossier = Path.home() / "STARTRECK"
         try:
             dossier.mkdir(parents=True, exist_ok=True)
@@ -121,11 +150,16 @@ class Flotte:
         except Exception:
             return CODE_DIR / "cles.json"
 
-    def _sauvegarder(self, cles: list[tuple[str, str, int]]) -> None:
+    def _sauvegarder(self, cles) -> None:
         try:
-            self._chemin_sauvegarde().write_text(
-                json.dumps({"cles": [f"{l}|{r}|{k}" for l, r, k in cles]},
-                           ensure_ascii=False, indent=2), encoding="utf-8")
+            chemin = self._chemin_sauvegarde()
+            serialisees = [cle.serialisable() if isinstance(cle, Cle) else cle for cle in cles]
+            chemin.write_text(json.dumps({"cles": serialisees}, ensure_ascii=False, indent=2),
+                              encoding="utf-8")
+            try:
+                os.chmod(chemin, 0o600)
+            except OSError:
+                pass
         except Exception:
             pass
 
@@ -135,11 +169,8 @@ class Flotte:
         if env:
             candidats.append(Path(env))
         candidats += [
-            self._chemin_sauvegarde(),
-            CODE_DIR / "cles.json",
-            Path.cwd() / "cles.json",
-            Path.cwd().parent / "cles.json",
-            CODE_DIR.parent / "cles.json",
+            self._chemin_sauvegarde(), CODE_DIR / "cles.json", Path.cwd() / "cles.json",
+            Path.cwd().parent / "cles.json", CODE_DIR.parent / "cles.json",
         ]
         vus: set[Path] = set()
         out = []
@@ -149,25 +180,30 @@ class Flotte:
                 out.append(c)
         return out
 
-    def _cles_fichier(self) -> tuple[list[tuple[str, str, int]], str]:
+    def _cles_fichier(self):
         for fichier in self.chemins_cles():
             if not fichier.exists():
                 continue
+            try:
+                os.chmod(fichier, 0o600)
+            except OSError:
+                pass
             try:
                 data = json.loads(fichier.read_text(encoding="utf-8"))
             except Exception:
                 continue
             entrees = data.get("cles") if isinstance(data, dict) else data
-            cles = parser_cles("\n".join(str(e) for e in entrees)
-                               if isinstance(entrees, list) else "")
+            if not isinstance(entrees, list):
+                continue
+            if any(isinstance(e, dict) for e in entrees):
+                cles = [e for e in entrees if _cle_depuis(e)]
+            else:
+                cles = parser_cles("\n".join(str(e) for e in entrees))
             if cles:
                 return cles, str(fichier)
         return [], ""
 
     def _cles_bigone(self) -> list[tuple[str, str, int]]:
-        """Import automatique des clés actives d'une installation BIGONE
-        voisine (data/bigone.db, table api_keys) : si tu as déjà armé
-        BIGONE, STARTRECK démarre armé, sans rien retaper."""
         for candidat in (CODE_DIR.parent / "data" / "bigone.db",
                          Path.home() / "STARTRECK" / "data" / "bigone.db"):
             if not candidat.exists():
@@ -180,8 +216,7 @@ class Flotte:
                 con.close()
                 if rows:
                     self.origine = f"importées de {candidat.parent.name}"
-                    return [(r[0] or f"bigone-{i}", r[1],
-                             max(1, int(r[2] or RPM_DEFAUT)))
+                    return [(r[0] or f"bigone-{i}", r[1], max(1, int(r[2] or RPM_DEFAUT)))
                             for i, r in enumerate(rows, 1)]
             except Exception:
                 continue
@@ -192,29 +227,26 @@ class Flotte:
             self.client = httpx.AsyncClient(timeout=REQUEST_TIMEOUT)
         return self.client
 
-    # ————— texte —————
     async def call(self, messages: list[dict], max_tokens: int = 2400,
-                   temperature: float = 0.7, segments: int = 3) -> str:
-        texte, _ = await self._call_detail(messages, max_tokens, temperature)
+                   temperature: float = 0.7, segments: int = 3,
+                   type_tache: str = "texte", model: str | None = None) -> str:
+        texte, _ = await self._call_detail(messages, max_tokens, temperature, type_tache, model)
         for _ in range(max(0, segments - 1)):
             if len(texte.split()) < 40 or not texte.strip():
                 break
             chain = messages + [
                 {"role": "assistant", "content": texte},
-                {"role": "user",
-                 "content": "Reprends EXACTEMENT là où tu t'es arrêté, sans "
-                            "répéter la moindre phrase déjà écrite, même "
-                            "style, jusqu'à la fin naturelle."}]
-            suite, fini = await self._call_detail(chain, max_tokens,
-                                                  temperature)
+                {"role": "user", "content": "Reprends EXACTEMENT là où tu t'es arrêté, sans "
+                                            "répéter la moindre phrase déjà écrite, même style, jusqu'à la fin naturelle."},
+            ]
+            suite, fini = await self._call_detail(chain, max_tokens, temperature, type_tache, model)
             texte = self._fusion(texte, suite)
             if fini:
                 break
         return texte
 
-    async def _call_detail(self, messages, max_tokens, temperature
-                           ) -> tuple[str, bool]:
-        """(texte, fini) — fini=True quand le modèle a terminé naturellement."""
+    async def _call_detail(self, messages, max_tokens, temperature,
+                           type_tache: str = "texte", model: str | None = None) -> tuple[str, bool]:
         last_error: Exception | None = None
         for _ in range(12):
             now = time.monotonic()
@@ -224,33 +256,42 @@ class Flotte:
                 cle = dispo[0]
                 async with cle.lock:
                     now = time.monotonic()
-                    cle.fenetre = [t for t in cle.fenetre
-                                   if now - t < RPM_WINDOW]
+                    cle.fenetre = [t for t in cle.fenetre if now - t < RPM_WINDOW]
                     cle.fenetre.append(now)
                     cle.en_vol += 1
                     cle.appels += 1
                 try:
-                    return await self._execute_texte(cle, messages, max_tokens,
-                                                     temperature)
+                    return await self._execute_texte(cle, messages, max_tokens, temperature,
+                                                     type_tache, model)
                 except Exception as exc:
                     last_error = exc
                 finally:
                     cle.en_vol -= 1
             attentes = [c.attente(time.monotonic()) for c in self.cles]
             await asyncio.sleep(min(attentes) if attentes else 0.4)
-        raise last_error or RuntimeError(
-            "flotte saturée : toutes les clés sont en quarantaine")
+        raise last_error or RuntimeError("flotte saturée : toutes les clés sont en quarantaine")
 
-    async def _execute_texte(self, cle: Cle, messages, max_tokens,
-                             temperature) -> tuple[str, bool]:
+    @staticmethod
+    def _modeles_pour(cle: Cle, type_tache: str, model: str | None) -> list[str]:
+        if model:
+            return [model]
+        if cle.modeles:
+            textuels = [m for m in cle.modeles if "image" not in m.lower()] or cle.modeles
+            if type_tache == "code":
+                codes = [m for m in textuels if any(x in m.lower() for x in ("code", "coder", "pro"))]
+                textuels = codes or textuels
+            return list(dict.fromkeys(textuels + [MODEL, MODEL_FALLBACK]))
+        return [MODEL, MODEL_FALLBACK]
+
+    async def _execute_texte(self, cle: Cle, messages, max_tokens, temperature,
+                             type_tache: str = "texte", model: str | None = None) -> tuple[str, bool]:
         http = await self._http()
         erreur: Exception | None = None
-        for model in (MODEL, MODEL_FALLBACK):
+        for modele in self._modeles_pour(cle, type_tache, model):
             try:
                 resp = await http.post(
                     f"{BASE}/chat/completions",
-                    json={"model": model, "messages": messages,
-                          "max_tokens": max_tokens,
+                    json={"model": modele, "messages": messages, "max_tokens": max_tokens,
                           "temperature": temperature},
                     headers={"Authorization": f"Bearer {cle.api_key}"})
                 if resp.status_code == 429:
@@ -270,8 +311,28 @@ class Flotte:
                 erreur = exc
                 continue
         cle.quarantaine_jusqua = time.monotonic() + 30
-        raise erreur or RuntimeError(
-            f"clé {cle.label} : tous les modèles ont échoué")
+        raise erreur or RuntimeError(f"clé {cle.label} : tous les modèles ont échoué")
+
+    async def decouvrir_modeles(self) -> list[dict]:
+        """Interroge /models sans bloquer le démarrage si le service est indisponible."""
+        http = await self._http()
+        for cle in self.cles:
+            try:
+                resp = await http.get(f"{BASE}/models", headers={"Authorization": f"Bearer {cle.api_key}"})
+                if resp.status_code >= 400:
+                    continue
+                data = resp.json()
+                modeles = data.get("data") or data.get("models") or []
+                noms = [m.get("id") for m in modeles if isinstance(m, dict) and m.get("id")]
+                noms += [m for m in modeles if isinstance(m, str)]
+                if noms:
+                    cle.modeles = list(dict.fromkeys(noms))
+                images = [m for m in cle.modeles if "image" in m.lower()]
+                if images:
+                    cle.image_modele = images[0]
+            except Exception:
+                continue
+        return self.stats()
 
     @staticmethod
     def _fusion(texte: str, suite: str) -> str:
@@ -284,30 +345,26 @@ class Flotte:
                 return texte + suite[taille:]
         return texte.rstrip() + (" " if texte[-1:].isalnum() else "\n") + suite
 
-    # ————— images —————
-    async def image(self, prompt: str, chemin: Path, taille: str = "1024x1024"
-                    ) -> Path | None:
+    async def image(self, prompt: str, chemin: Path, taille: str = "1024x1024") -> Path | None:
         prompt = f"{prompt.strip()[:850]} — {NUDITY_BAN}"
         for _ in range(6):
             now = time.monotonic()
             dispo = sorted((c for c in self.cles
-                            if c.quarantaine_jusqua <= now
-                            and c.img_rpm_utilise(now) < IMAGE_RPM_PAR_CLE),
+                            if c.quarantaine_jusqua <= now and c.img_rpm_utilise(now) < c.image_rpm),
                            key=lambda c: c.img_rpm_utilise(now))
             if not dispo:
                 await asyncio.sleep(1.0)
                 continue
             cle = dispo[0]
-            cle.img_fenetre.append(time.monotonic())
+            cle.img_fenetre.append(now)
             cle.appels_image += 1
             http = await self._http()
             try:
                 resp = await http.post(
                     f"{BASE}/images/generations",
-                    json={"model": IMAGE_MODEL, "prompt": prompt, "n": 1,
-                          "size": taille, "response_format": "b64_json"},
-                    headers={"Authorization": f"Bearer {cle.api_key}"},
-                    timeout=IMAGE_TIMEOUT)
+                    json={"model": cle.image_modele, "prompt": prompt, "n": 1, "size": taille,
+                          "response_format": "b64_json"},
+                    headers={"Authorization": f"Bearer {cle.api_key}"}, timeout=IMAGE_TIMEOUT)
                 if resp.status_code == 429:
                     cle.quarantaine_jusqua = time.monotonic() + 12
                     continue
@@ -327,36 +384,53 @@ class Flotte:
 
     def stats(self) -> list[dict]:
         now = time.monotonic()
-        return [{"label": c.label, "rpm": c.rpm,
+        return [{"label": c.label, "rpm": c.rpm, "parallel": c.parallel,
+                 "modeles": c.modeles, "image_modele": c.image_modele, "image_rpm": c.image_rpm,
                  "rpm_utilise": c.rpm_utilise(now), "en_vol": c.en_vol,
-                 "appels": c.appels, "images": c.appels_image,
-                 "echecs": c.echecs,
+                 "appels": c.appels, "images": c.appels_image, "echecs": c.echecs,
                  "quarantaine": c.quarantaine_jusqua > now}
                 for c in self.cles]
 
 
-def parser_cles(texte: str) -> list[tuple[str, str, int]]:
-    """Parse un texte libre : « label|rpm|sk-… » ou juste « sk-… », une
-    entrée par ligne, et même un JSON collé en vrac (tous les sk- sont
-    extraits, les doublons ignorés)."""
-    out: list[tuple[str, str, int]] = []
+def parser_cles(texte: str) -> list:
+    """Parse les formats historiques et les réglages étendus.
+
+    Formats simples : ``sk-…`` ou ``label|rpm|sk-…``.
+    Format étendu : ``label|rpm|parallel|sk-…``. Un JSON de dictionnaires est
+    également accepté pour les modèles et le quota image de chaque clé.
+    """
+    texte = (texte or "").strip()
+    if texte.startswith(("[", "{")):
+        try:
+            data = json.loads(texte)
+            entrees = data.get("cles", []) if isinstance(data, dict) else data
+            if isinstance(entrees, list):
+                return [e for e in entrees if _cle_depuis(e)]
+        except Exception:
+            pass
+    out: list = []
     vues: set[str] = set()
 
-    def ajouter(label: str, cle: str, rpm: int) -> None:
+    def ajouter(label: str, cle: str, rpm: int, parallel: int | None = None) -> None:
         cle = cle.strip()
         if not cle or cle in vues:
             return
         vues.add(cle)
-        out.append((label or f"cle-{len(out) + 1}", cle, max(1, rpm)))
+        if parallel is None:
+            out.append((label or f"cle-{len(out) + 1}", cle, max(1, rpm)))
+        else:
+            out.append({"label": label or f"cle-{len(out) + 1}", "api_key": cle,
+                        "rpm": max(1, rpm), "parallel": max(1, parallel)})
 
-    for brut in (texte or "").splitlines():
+    for brut in texte.splitlines():
         brut = brut.strip()
         if not brut or brut.startswith(("#", "//")):
             continue
-        for m in re.finditer(r'([^|"\[\]{}]+)\|(\d{1,4})\|'
-                             r'(sk-[A-Za-z0-9_\-]{8,})', brut):
-            ajouter(m.group(1).strip().strip('" ,'), m.group(3),
-                    int(m.group(2)))
+        motif = re.compile(r'([^|"\[\]{}]+)\|(\d{1,4})(?:\|(\d{1,3}))?\|'
+                           r'(sk-[A-Za-z0-9_\-]{8,})')
+        for m in motif.finditer(brut):
+            ajouter(m.group(1).strip().strip('" ,'), m.group(4), int(m.group(2)),
+                    int(m.group(3)) if m.group(3) else None)
         for m in SK_RE.finditer(brut):
             ajouter("", m.group(0), RPM_DEFAUT)
     return out
@@ -371,19 +445,14 @@ def extraire_json(brut: str):
         brut = brut.split("```")[1]
         if brut.startswith("json"):
             brut = brut[4:]
-    for ouvrant, fermant in (("{", "}"), ("[", "]")):
-        debut = brut.find(ouvrant)
-        if debut == -1:
-            continue
-        profondeur = 0
-        for i in range(debut, len(brut)):
-            if brut[i] == ouvrant:
-                profondeur += 1
-            elif brut[i] == fermant:
-                profondeur -= 1
-                if profondeur == 0:
-                    try:
-                        return json.loads(brut[debut:i + 1])
-                    except Exception:
-                        break
+    decoder = json.JSONDecoder()
+    for ouvrant in ("{", "["):
+        for index, caractere in enumerate(brut):
+            if caractere != ouvrant:
+                continue
+            try:
+                data, _ = decoder.raw_decode(brut[index:])
+                return data
+            except (json.JSONDecodeError, TypeError):
+                continue
     return None

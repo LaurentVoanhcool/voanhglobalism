@@ -12,7 +12,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, config, fleet, leecher, maitre, medias, rendu, scenes, workflows
+from . import agents, annuaire, animation, coding, config, fleet, generation, leecher, maitre, medias, rendu, scenes, workflows
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 app = FastAPI(title="STAR-IA")
@@ -108,6 +108,38 @@ class DemandeReecriture(BaseModel):
 
 class DemandeQuestionnaire(BaseModel):
     reponses: dict
+    generer: bool = True
+
+
+class DemandeDecouverte(BaseModel):
+    sujet: str = ""
+    categorie: str = ""
+    langue: str = "fr"
+    limite: int = 8
+
+
+class DemandeAnnuaireManuel(BaseModel):
+    nom: str
+    site: str
+    flux: str
+    categorie: str = ""
+    sujet: str = ""
+    langue: str = "fr"
+    description: str = ""
+
+
+class DemandePortail(BaseModel):
+    question: str
+
+
+class DemandeConnaissanceManuelle(BaseModel):
+    url: str
+    titre: str = ""
+    texte: str = ""
+    categorie: str = ""
+    media: str = "Manuel"
+    pays: str = "Divers"
+    sujet: str = ""
 
 
 class DemandeWorkflowExecution(BaseModel):
@@ -145,6 +177,7 @@ class DemandePrompt(BaseModel):
 @app.on_event("startup")
 async def demarrage() -> None:
     medias.initialiser()
+    annuaire.initialiser()
     n = fleet.FLOTTE.charger()
     cfg = config.charger()
     if n:
@@ -153,6 +186,7 @@ async def demarrage() -> None:
                            "texte": f"STAR-IA armé — {n} clé(s) API "
                            f"détectée(s) ({origine}). Production réelle.",
                            "cles": n})
+        asyncio.create_task(fleet.FLOTTE.decouvrir_modeles())
     else:
         await BUS.publier({"type": "alerte",
                            "texte": "Aucune clé API : colle tes clés dans le cadre "
@@ -185,6 +219,8 @@ app.mount("/vendor", StaticFiles(directory=str(WEB / "vendor"),
                                  check_dir=False), name="vendor")
 app.mount("/assets", StaticFiles(directory=str(WEB / "assets"),
                                  check_dir=False), name="assets")
+app.mount("/portails", StaticFiles(directory=str(coding._dossier_racine()),
+                                   check_dir=False), name="portails")
 
 
 # ————— configuration —————
@@ -220,10 +256,25 @@ async def enregistrer_questionnaire(d: DemandeQuestionnaire) -> JSONResponse:
         config.appliquer_questionnaire(d.reponses)
     except ValueError as exc:
         return JSONResponse({"erreur": str(exc)}, status_code=400)
+    generation_ia = {"statut": "ignore"}
+    if d.generer:
+        if not fleet.FLOTTE.cles:
+            generation_ia = {"statut": "cles_requises"}
+        else:
+            try:
+                resultat = await generation.generer_configuration(d.reponses)
+                generation_ia = {
+                    "statut": "ok",
+                    "agents": [agent["nom"] for agent in resultat["agents"]],
+                    "workflows": [workflow["nom"] for workflow in resultat["workflows"]],
+                }
+            except Exception as exc:
+                generation_ia = {"statut": "erreur", "erreur": str(exc)[:300]}
     await BUS.publier({"type": "config", "config": config.get_config_publique()})
     return JSONResponse({
         "ok": True, "config": config.get_config_publique(),
         "agents": config.resume_agents(), "workflows": config.resume_workflows(),
+        "generation_ia": generation_ia,
     })
 
 
@@ -314,6 +365,69 @@ async def executer_workflow_api(d: DemandeWorkflowExecution) -> JSONResponse:
     return JSONResponse(resultat)
 
 
+# ————— annuaire RSS et connaissances manuelles —————
+@app.get("/api/annuaire")
+async def liste_annuaire_api(categorie: str = "", sujet: str = "") -> JSONResponse:
+    return JSONResponse({"entrees": annuaire.liste(categorie, sujet)})
+
+
+@app.post("/api/annuaire/decouvrir")
+async def decouvrir_annuaire_api(d: DemandeDecouverte) -> JSONResponse:
+    try:
+        entrees = await annuaire.decouvrir(
+            sujet=d.sujet, categorie=d.categorie, langue=d.langue,
+            limite=max(1, min(d.limite, 20)),
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Découverte indisponible : {str(exc)[:300]}"}, status_code=502)
+    return JSONResponse({"ok": True, "entrees": entrees, "total": len(entrees)})
+
+
+@app.post("/api/annuaire/ajouter")
+async def ajouter_annuaire_api(d: DemandeAnnuaireManuel) -> JSONResponse:
+    try:
+        entree = annuaire.ajouter(
+            nom=d.nom, site=d.site, flux=d.flux, categorie=d.categorie,
+            sujet=d.sujet, langue=d.langue, description=d.description,
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "entree": entree})
+
+
+@app.post("/api/annuaire/{identifiant}/tester")
+async def tester_annuaire_api(identifiant: str) -> JSONResponse:
+    entree = await annuaire.tester_entree(identifiant)
+    if entree is None:
+        return JSONResponse({"erreur": "Entrée introuvable."}, status_code=404)
+    return JSONResponse({"ok": True, "entree": entree})
+
+
+@app.post("/api/connaissances/ajouter")
+async def ajouter_connaissance_api(d: DemandeConnaissanceManuelle) -> JSONResponse:
+    try:
+        doc = await medias.ajouter_connaissance_manuelle(
+            url=d.url, titre=d.titre, texte=d.texte, categorie=d.categorie,
+            media=d.media, pays=d.pays, sujet=d.sujet,
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Ajout impossible : {str(exc)[:300]}"}, status_code=502)
+    await BUS.publier({"type": "connaissance_ajoutee", "url": doc["url"], "titre": doc["titre"]})
+    return JSONResponse({"ok": True, "connaissance": doc, "stats": medias.stats()})
+
+
+@app.post("/api/connaissances/importer-legacy")
+async def importer_legacy_api() -> JSONResponse:
+    resultat = medias.importer_legacy()
+    await BUS.publier({"type": "legacy_importe", **resultat})
+    return JSONResponse({"ok": True, **resultat, "stats": medias.stats(),
+                         "legacy_disponible": medias.legacy_disponible()})
+
+
 # ————— événements —————
 @app.get("/api/events")
 async def events() -> StreamingResponse:
@@ -334,6 +448,31 @@ async def flotte() -> JSONResponse:
                          "origine": fleet.FLOTTE.origine,
                          "chemins": [str(p) for p in
                                      fleet.FLOTTE.chemins_cles()[:3]]})
+
+
+@app.post("/api/flotte/modeles")
+async def decouvrir_modeles_api() -> JSONResponse:
+    if not fleet.FLOTTE.cles:
+        return JSONResponse({"erreur": "Aucune clé API armée."}, status_code=503)
+    try:
+        stats = await asyncio.wait_for(fleet.FLOTTE.decouvrir_modeles(), timeout=45)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Découverte des modèles impossible : {str(exc)[:240]}"},
+                            status_code=502)
+    return JSONResponse({"ok": True, "cles": stats})
+
+
+@app.post("/api/portail/generer")
+async def generer_portail_api(d: DemandePortail) -> JSONResponse:
+    try:
+        resultat = await asyncio.wait_for(coding.generer(d.question), timeout=240)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Portail indisponible : {str(exc)[:240]}"}, status_code=502)
+    await BUS.publier({"type": "portail_genere", "id": resultat["id"],
+                       "preview": resultat["preview"], "fichiers": len(resultat["files"])})
+    return JSONResponse({"ok": True, **resultat})
 
 
 # ————— medias —————
@@ -511,6 +650,17 @@ async def decor(type_: str, palette: str) -> HTMLResponse:
     return HTMLResponse(scenes.decor_svg(type_, palette), media_type="image/svg+xml")
 
 
+@app.get("/api/mission/{mid}/scene/{index}.svg")
+async def scene_emission_svg(mid: int, index: int) -> HTMLResponse:
+    mission = MISSIONS.get(mid)
+    manifest = mission.manifest if mission else next(
+        (e.get("manifest") or [] for e in maitre.charger_archive() if e.get("id") == mid), [],
+    )
+    if index < 0 or index >= len(manifest):
+        return HTMLResponse("Scène introuvable", status_code=404)
+    return HTMLResponse(animation.scene_svg(manifest[index]), media_type="image/svg+xml")
+
+
 async def _lancer_mission(question: str, consignes: str = "",
                           ancien_article: str = "", prenom: str = "",
                           workflow_id: str = "") -> JSONResponse:
@@ -534,6 +684,7 @@ async def _lancer_mission(question: str, consignes: str = "",
     mid = _COMPTEUR
     mission = maitre.Mission(mid, question.strip(), consignes, ancien_article,
                              prenom, apport_agents=apport_agents)
+    mission.generation_task = asyncio.create_task(generation.generer_pour_question(question.strip()))
     MISSIONS[mid] = mission
     await BUS.publier({"type": "mission", "mission": mid,
                        "question": mission.question,
@@ -672,6 +823,16 @@ async def etat_mission(mid: int) -> JSONResponse:
 
 @app.on_event("shutdown")
 async def arret() -> None:
+    taches = list(TACHES.values())
+    for mission in MISSIONS.values():
+        tache = getattr(mission, "generation_task", None)
+        if tache is not None:
+            taches.append(tache)
+    for tache in taches:
+        tache.cancel()
+    if taches:
+        with contextlib.suppress(Exception):
+            await asyncio.gather(*taches, return_exceptions=True)
     if fleet.FLOTTE.client and not fleet.FLOTTE.client.is_closed:
         with contextlib.suppress(Exception):
             await fleet.FLOTTE.client.aclose()

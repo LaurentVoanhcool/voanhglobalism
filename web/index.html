@@ -20,6 +20,7 @@
     <button id="nav-admin" type="button">Admin</button>
     <button id="nav-connaissances" type="button">Connaissances <span id="kb-count" class="nav-count">0</span></button>
     <button id="nav-medias" type="button">Médias</button>
+    <button id="nav-annuaire" type="button">Annuaire RSS</button>
     <button id="theme" type="button" title="Changer de thème">🌙</button>
   </nav>
   <div id="mode" class="status"><i class="red-dot"></i><span>EN ATTENTE</span></div>
@@ -40,6 +41,7 @@
       <label for="cles">Clés API Agnes</label>
       <textarea id="cles" rows="6" placeholder="Colle ici tes clés, une par ligne&#10;sk-…&#10;ou label|rpm|sk-…"></textarea>
       <button id="armer" class="primary" type="button">VALIDER MES CLÉS</button>
+      <button id="modeles" class="secondary" type="button">DÉCOUVRIR LES MODÈLES</button>
       <p id="cles-etat" class="form-note" aria-live="polite"></p>
       <details class="tutorial">
         <summary>Tutoriel : obtenir une clé API Agnes gratuite avec un compte Gmail</summary>
@@ -84,6 +86,8 @@
       <input id="cfg-agents" type="text" maxlength="500" placeholder="Ex. : codeur, traducteur, analyste financier…">
       <label for="cfg-workflows" style="margin-top:16px">Workflow personnalisé souhaité</label>
       <input id="cfg-workflows" type="text" maxlength="500" placeholder="Ex. : pipeline de publication…">
+      <button id="decouvrir-rss-config" class="secondary" type="button">DÉCOUVRIR DES SITES RSS POUR MON SUJET</button>
+      <div id="rss-config-resultat" class="workflow-resultat" aria-live="polite"></div>
       <button id="valider-config" class="primary" type="button">VALIDER MA CONFIGURATION</button>
       <p id="config-etat" class="form-note" aria-live="polite"></p>
     </div>
@@ -101,8 +105,10 @@
         <textarea id="question" rows="9" placeholder="Écris ta demande exacte… plus tu donnes de contexte, plus la réponse sera précise."></textarea>
         <div class="question-actions">
           <button id="go" class="primary" type="button">CRÉER MON CONTENU</button>
+          <button id="portail" class="secondary" type="button">PORTAL EXPÉRIMENTAL</button>
           <span id="compteur-texte">0 caractère</span>
         </div>
+        <div id="portail-resultat" class="form-note" aria-live="polite"></div>
         <p class="form-note">Teste un agent ou un workflow avant de valider ta question.</p>
       </div>
       <div class="question-side">
@@ -214,12 +220,54 @@
     </div>
   </section>
 
+  <section id="frame-annuaire" class="frame" aria-labelledby="titre-annuaire">
+    <div class="section-heading">
+      <div><p class="eyebrow">ANNUAIRE OPEN RSS</p><h1 id="titre-annuaire">Sites avec flux RSS/Atom</h1><p class="lead">Recherche ouverte, validation XML et classement par catégorie et sujet.</p></div>
+      <button id="annuaire-actualiser" class="secondary" type="button">↻ Actualiser</button>
+    </div>
+    <div class="card kb-toolbar annuaire-toolbar">
+      <input id="annuaire-sujet" type="search" placeholder="Sujet, ex. : intelligence artificielle…">
+      <input id="annuaire-categorie" type="search" placeholder="Catégorie, ex. : technologie…">
+      <button id="annuaire-decouvrir" class="primary" type="button">DÉCOUVRIR</button>
+    </div>
+    <p id="annuaire-etat" class="form-note"></p>
+    <div class="card kb-manual">
+      <details>
+        <summary>Ajouter manuellement un site et son flux RSS</summary>
+        <div class="kb-manual-grid">
+          <input id="annuaire-manual-nom" type="text" placeholder="Nom du site">
+          <input id="annuaire-manual-site" type="url" placeholder="URL du site">
+          <input id="annuaire-manual-flux" type="url" placeholder="URL du flux RSS/Atom">
+          <input id="annuaire-manual-categorie" type="text" placeholder="Catégorie">
+          <input id="annuaire-manual-sujet" type="text" placeholder="Sujet">
+        </div>
+        <button id="annuaire-manual-ajouter" class="secondary" type="button">AJOUTER À L'ANNUAIRE</button>
+      </details>
+    </div>
+    <div id="annuaire-list" class="media-list"></div>
+  </section>
+
   <section id="frame-connaissances" class="frame" aria-labelledby="titre-connaissances">
     <div class="section-heading">
       <div><p class="eyebrow">MÉMOIRE DOCUMENTAIRE</p><h1 id="titre-connaissances">Base de connaissances</h1><p class="lead">Les articles lus, leurs sources et leurs catégories, rangés par l’IA.</p></div>
       <button id="kb-actualiser" class="secondary" type="button">↻ Actualiser</button>
     </div>
     <div class="stats-grid" id="kb-stats"></div>
+    <div class="card kb-manual">
+      <details>
+        <summary>Ajouter manuellement une connaissance</summary>
+        <div class="kb-manual-grid">
+          <input id="kb-manual-url" type="url" placeholder="URL HTTP(S) de l'article">
+          <input id="kb-manual-titre" type="text" placeholder="Titre">
+          <input id="kb-manual-media" type="text" placeholder="Site / média">
+          <input id="kb-manual-categorie" type="text" placeholder="Catégorie">
+        </div>
+        <textarea id="kb-manual-texte" rows="3" placeholder="Texte de l'article ; si vide, la page sera lue automatiquement."></textarea>
+        <button id="kb-manual-ajouter" class="secondary" type="button">AJOUTER À LA BASE</button>
+      </details>
+      <button id="kb-importer-legacy" class="secondary" type="button">IMPORTER L'ANCIENNE BASE</button>
+      <p id="kb-manual-etat" class="form-note"></p>
+    </div>
     <div class="card kb-toolbar">
       <input id="kb-search" type="search" placeholder="Rechercher dans la base…">
       <select id="kb-category" aria-label="Filtrer par catégorie"><option value="">Toutes les catégories</option></select>
