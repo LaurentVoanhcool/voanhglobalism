@@ -48,8 +48,6 @@ def motif_de(texte: str, graine: int) -> tuple[str, str]:
         type_ = "ville"
     else:
         type_ = "abstrait"
-    if any(mot in t for mot in ("algér", "alger", "kasbah", "atlas", "sahara", "résistance", "resistance")):
-        return ("montagne" if any(mot in t for mot in ("atlas", "sahara", "montagne")) else "ville"), "algerie"
     palette = list(PALETTES)[graine % len(PALETTES)]
     return type_, palette
 

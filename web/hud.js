@@ -4,6 +4,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const state = {
   prenom: "",
   prenomSauve: "",
+  config: null,
   clesArmees: false,
   mission: null,
   missionLivrable: null,
@@ -95,25 +96,6 @@ function arreterParole() {
 
 function paroleAffichee(voix, texte) {
   $("#parole-texte").textContent = `${voix === "F" ? "IA femme" : "IA homme"} : ${texte}`;
-}
-
-function dialogue(voix, texte, cible = "#dialogue-intro") {
-  const ligne = document.createElement("div");
-  ligne.className = `dialogue-line ${voix === "F" ? "f" : "h"}`;
-  const avatar = document.createElement("span");
-  avatar.className = `avatar ${voix === "F" ? "f" : "h"}`;
-  avatar.textContent = voix === "F" ? "F" : "H";
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  const speaker = document.createElement("span");
-  speaker.className = "speaker";
-  speaker.textContent = voix === "F" ? "IA femme" : "IA homme";
-  const content = document.createElement("span");
-  content.textContent = texte;
-  bubble.append(speaker, content);
-  ligne.append(avatar, bubble);
-  $(cible).appendChild(ligne);
-  paroleAffichee(voix, texte);
 }
 
 function reinitialiserMission() {
@@ -282,9 +264,271 @@ $("#historique").addEventListener("click", async (event) => {
   }
 });
 
+// ————— Configuration —————
+async function chargerConfig() {
+  try {
+    const response = await fetch("/api/config");
+    state.config = await response.json();
+    appliquerConfig(state.config);
+    return state.config;
+  } catch (_) {
+    return null;
+  }
+}
+
+const CHAMPS_QUESTIONNAIRE = {
+  prenom: "cfg-prenom", nom_assistant: "cfg-nom-assistant", contexte: "cfg-contexte",
+  langue: "cfg-langue", public_cible: "cfg-public", domaine: "cfg-domaine",
+  ton: "cfg-ton", format_prefere: "cfg-format", but_llm: "cfg-but",
+  valeurs: "cfg-valeurs", contraintes: "cfg-contraintes",
+  sources_privilegiees: "cfg-sources", agents_souhaites: "cfg-agents",
+  workflows_souhaites: "cfg-workflows",
+};
+
+function remplirQuestionnaire(config) {
+  Object.entries(CHAMPS_QUESTIONNAIRE).forEach(([cle, id]) => {
+    const element = $(`#${id}`);
+    if (!element) return;
+    const valeur = cle === "valeurs" && Array.isArray(config[cle]) ? config[cle].join(", ") : config[cle];
+    element.value = valeur || (cle === "langue" ? "fr" : cle === "nom_assistant" ? "STAR-IA" : "");
+  });
+}
+
+function reponsesQuestionnaire() {
+  const reponses = {};
+  Object.entries(CHAMPS_QUESTIONNAIRE).forEach(([cle, id]) => {
+    reponses[cle] = $(`#${id}`)?.value.trim() || "";
+  });
+  return reponses;
+}
+
+function afficherResumeConfig(config) {
+  const resume = $("#config-resume");
+  if (!resume) return;
+  const lignes = [
+    ["Assistant", config.nom_assistant || "STAR-IA"],
+    ["Contexte", config.contexte || "libre"],
+    ["Domaine", config.domaine || "tous domaines"],
+    ["Public", config.public_cible || "utilisateur"],
+    ["But", config.but_llm || "non défini"],
+    ["Format", config.format_prefere || "libre"],
+    ["Agents", (config.agents || []).map((agent) => agent.nom).join(", ") || "universels"],
+    ["Workflows", (config.workflows || []).map((workflow) => workflow.nom).join(", ") || "universels"],
+  ];
+  resume.innerHTML = lignes.map(([label, valeur]) => `<p><strong>${esc(label)} :</strong> ${esc(valeur)}</p>`).join("");
+}
+
+function appliquerConfig(config) {
+  if (!config) return;
+  state.prenomSauve = config.prenom || "";
+  state.prenom = config.prenom || "";
+  if (config.phrases) {
+    if (config.phrases.loading_texte) $("#loading-texte").textContent = config.phrases.loading_texte;
+    if (config.phrases.bouton_article) $("#go").textContent = config.phrases.bouton_article;
+    if (config.phrases.analyse_titre) $("#analyse-titre").textContent = config.phrases.analyse_titre;
+    if (config.phrases.memoire_titre) $("#memoire-summary").textContent = config.phrases.memoire_titre;
+    if (config.phrases.agents_titre) $("#agents-titre").textContent = config.phrases.agents_titre;
+  }
+  $("#brand-subtitle").textContent = config.nom_assistant || "votre assistant configurable";
+  const flag = $("#brand-flag");
+  if (flag) flag.classList.toggle("hidden", config.pays_cle !== "algerie");
+  remplirQuestionnaire(config);
+  afficherResumeConfig(config);
+  peuplerWorkflows(config.workflows || []);
+  $("#prenom-affiche").textContent = state.prenom || "ami";
+}
+
+async function validerConfig() {
+  const reponses = reponsesQuestionnaire();
+  if (!reponses.prenom) {
+    $("#config-etat").textContent = "Écris ton prénom pour continuer.";
+    $("#config-etat").className = "form-note error";
+    return;
+  }
+  if (!reponses.but_llm) {
+    $("#config-etat").textContent = "Décris le but de ton assistant IA.";
+    $("#config-etat").className = "form-note error";
+    return;
+  }
+  $("#valider-config").disabled = true;
+  try {
+    const response = await fetch("/api/config/questionnaire", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reponses }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Configuration refusée");
+    state.config = data.config;
+    appliquerConfig(data.config);
+    peuplerWorkflows(data.workflows || data.config.workflows || []);
+    $("#config-etat").textContent = "Questionnaire et agents enregistrés !";
+    $("#config-etat").className = "form-note success";
+    await delai(600);
+    frame(state.clesArmees ? "frame-question" : "frame-cles");
+  } catch (error) {
+    $("#config-etat").textContent = error.message;
+    $("#config-etat").className = "form-note error";
+  } finally {
+    $("#valider-config").disabled = false;
+  }
+}
+
+function modifierQuestionnaire() {
+  remplirQuestionnaire(state.config || {});
+  frame("frame-config");
+}
+
+// ————— Admin : phrases —————
+async function chargerAdmin() {
+  try {
+    const response = await fetch("/api/admin/config");
+    const admin = await response.json();
+    rendrePhrases(admin.phrases);
+    rendrePrompts(admin.prompts);
+    rendreAgentsAdmin(admin.agents || []);
+    rendreWorkflowsAdmin(admin.workflows || []);
+  } catch (_) {}
+}
+
+function rendrePhrases(phrases) {
+  const labels = {
+    accueil_titre: "Titre d'accueil",
+    accueil_sous_titre: "Sous-titre d'accueil",
+    bouton_article: "Bouton 'créer article'",
+    bouton_animer: "Bouton 'animer'",
+    memoire_titre: "Titre du bloc mémoire",
+    question_placeholder: "Placeholder de question",
+    analyse_titre: "Titre des suggestions",
+    loading_texte: "Texte de chargement",
+    agents_titre: "Titre des agents et workflows",
+  };
+  $("#phrases-list").innerHTML = Object.entries(phrases).map(([cle, valeur]) => `
+    <div style="margin-bottom:12px">
+      <label for="phrase-${cle}">${labels[cle] || cle}</label>
+      <input id="phrase-${cle}" data-cle="${cle}" type="text" value="${esc(valeur)}" maxlength="200">
+    </div>
+  `).join("") + `
+    <button id="sauvegarder-phrases" class="primary" type="button">SAUVEGARDER LES PHRASES</button>
+  `;
+  $("#sauvegarder-phrases").addEventListener("click", sauvegarderPhrases);
+}
+
+async function sauvegarderPhrases() {
+  const inputs = $$("#phrases-list input[data-cle]");
+  for (const input of inputs) {
+    await fetch("/api/config/phrase", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cle: input.dataset.cle, valeur: input.value }),
+    });
+  }
+  await chargerConfig();
+  $("#adv-config-etat").textContent = "Phrases sauvegardées !";
+  $("#adv-config-etat").className = "form-note success";
+}
+
+// ————— Admin : prompts —————
+async function rendrePrompts(prompts) {
+  const labels = {
+    charte: "Charte éditoriale",
+    maitre: "Prompt Maître (plan)",
+    expert: "Prompt Expert (section)",
+    critique: "Prompt Comité de lecture",
+    editeur: "Prompt Éditeur (titre/chapo)",
+    reecriture: "Prompt Réécriture",
+    analyse_saisie: "Prompt Analyse de saisie",
+    emission: "Prompt Émission (13 répliques)",
+    donnees: "Prompt Extraction de données",
+    classement: "Prompt Classement des articles",
+    agent: "Prompt générique des agents Agnes",
+  };
+  $("#prompts-list").innerHTML = Object.entries(prompts).map(([cle, valeur]) => `
+    <details style="margin-bottom:12px">
+      <summary style="cursor:pointer;color:var(--vert);font-weight:700">${labels[cle] || cle}</summary>
+      <textarea data-prompt="${cle}" rows="8" style="margin-top:8px;font-family:monospace;font-size:.82rem">${esc(valeur)}</textarea>
+    </details>
+  `).join("") + `
+    <button id="sauvegarder-prompts" class="primary" type="button" style="margin-top:16px">SAUVEGARDER LES PROMPTS</button>
+  `;
+  $("#sauvegarder-prompts").addEventListener("click", sauvegarderPrompts);
+}
+
+async function sauvegarderPrompts() {
+  const textareas = $$("#prompts-list textarea[data-prompt]");
+  for (const textarea of textareas) {
+    await fetch("/api/config/prompt", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cle: textarea.dataset.prompt, valeur: textarea.value }),
+    });
+  }
+  await chargerConfig();
+  alert("Prompts sauvegardés !");
+}
+
+function rendreAgentsAdmin(agents) {
+  $("#agents-list").innerHTML = `
+    <p class="muted">JSON modifiable : id, nom, role, mission, prompt et actif.</p>
+    <textarea id="agents-json" rows="14" style="font-family:monospace;font-size:.78rem">${esc(JSON.stringify(agents, null, 2))}</textarea>
+    <button id="sauvegarder-agents" class="primary" type="button">SAUVEGARDER LES AGENTS</button>
+    <p id="agents-etat" class="form-note"></p>`;
+  $("#sauvegarder-agents").addEventListener("click", async () => {
+    try {
+      const agents = JSON.parse($("#agents-json").value);
+      const response = await fetch("/api/config/agents", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agents }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.erreur || "Agents refusés");
+      $("#agents-etat").textContent = "Agents sauvegardés.";
+      $("#agents-etat").className = "form-note success";
+      await chargerConfig();
+    } catch (error) {
+      $("#agents-etat").textContent = error.message;
+      $("#agents-etat").className = "form-note error";
+    }
+  });
+}
+
+function rendreWorkflowsAdmin(workflows) {
+  $("#workflows-list").innerHTML = `
+    <p class="muted">JSON modifiable : etapes = identifiants des agents, mode = sequential ou parallel.</p>
+    <textarea id="workflows-json" rows="14" style="font-family:monospace;font-size:.78rem">${esc(JSON.stringify(workflows, null, 2))}</textarea>
+    <button id="sauvegarder-workflows" class="primary" type="button">SAUVEGARDER LES WORKFLOWS</button>
+    <p id="workflows-etat" class="form-note"></p>`;
+  $("#sauvegarder-workflows").addEventListener("click", async () => {
+    try {
+      const workflows = JSON.parse($("#workflows-json").value);
+      const response = await fetch("/api/config/workflows", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workflows }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.erreur || "Workflows refusés");
+      $("#workflows-etat").textContent = "Workflows sauvegardés.";
+      $("#workflows-etat").className = "form-note success";
+      await chargerConfig();
+    } catch (error) {
+      $("#workflows-etat").textContent = error.message;
+      $("#workflows-etat").className = "form-note error";
+    }
+  });
+}
+
+
+async function resetConfig() {
+  if (!confirm("Réinitialiser toute la configuration ?")) return;
+  await fetch("/api/config/reset", { method: "POST" });
+  await chargerConfig();
+  frame("frame-config");
+}
+
+// ————— Clés API —————
 async function armer() {
   const texte = $("#cles").value.trim();
-  if (!texte && state.clesArmees) { frame("frame-prenom"); return; }
+  if (!texte && state.clesArmees) { 
+    frame(state.config?.config_complete ? "frame-question" : "frame-config"); 
+    return; 
+  }
   if (!texte) {
     $("#cles-etat").textContent = "Colle au moins une clé commençant par sk-.";
     $("#cles-etat").className = "form-note error";
@@ -297,10 +541,10 @@ async function armer() {
     if (!response.ok) throw new Error(data.erreur || "Clés refusées");
     $("#cles").value = "";
     afficherFlotte(data.stats);
-    $("#cles-etat").textContent = `${data.cles} clé(s) enregistrée(s) localement. La production réelle commencera avec la mission.`;
+    $("#cles-etat").textContent = `${data.cles} clé(s) enregistrée(s) localement.`;
     $("#cles-etat").className = "form-note success";
     await delai(450);
-    frame("frame-prenom");
+    frame(state.config?.config_complete ? "frame-question" : "frame-config");
   } catch (error) {
     $("#cles-etat").textContent = error.message;
     $("#cles-etat").className = "form-note error";
@@ -309,67 +553,24 @@ async function armer() {
   }
 }
 
-async function validerPrenom() {
-  const prenom = $("#prenom").value.trim();
-  if (!prenom) {
-    $("#prenom-etat").textContent = "Écris ton prénom pour continuer.";
-    $("#prenom-etat").className = "form-note error";
-    return;
-  }
-  $("#valider-prenom").disabled = true;
-  try {
-    const response = await fetch("/api/profil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prenom }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.erreur || "Prénom refusé");
-    state.prenom = data.prenom;
-    state.prenomSauve = data.prenom;
-    $("#prenom").value = data.prenom;
-    $("#prenom-affiche").textContent = state.prenom;
-    $("#prenom-etat").textContent = "Prénom enregistré localement.";
-    $("#prenom-etat").className = "form-note success";
-    $("#dialogue-intro").innerHTML = "";
-    frame("frame-dialogue");
-    await jouerIntroduction();
-  } catch (error) {
-    $("#prenom-etat").textContent = error.message;
-    $("#prenom-etat").className = "form-note error";
-  } finally {
-    $("#valider-prenom").disabled = false;
-  }
-}
-
-async function jouerIntroduction() {
-  const prenom = state.prenom || "ami";
-  const répliques = [
-    ["F", `C’est qui, ce ${prenom} ?`],
-    ["H", "Mon ange, je travaille. On est sérieux en Algérie, ne commence pas."],
-    ["F", "Toi, ne commence pas. Demande-lui ce qu’il veut."],
-    ["H", "Ok frère, tu veux quoi ?"],
-  ];
-  for (const [voix, texte] of répliques) {
-    dialogue(voix, texte);
-    parler(texte, voix);
-    await delai(1100);
-  }
-}
-
-function analyseItem(voix, titre, texte) {
-  if (!texte) return;
+// ————— Analyse de saisie : suggestions de prompts —————
+function suggestionItem(texte) {
   const item = document.createElement("div");
-  item.className = `analyse-item ${voix}`;
-  const strong = document.createElement("strong");
-  strong.textContent = titre;
-  const span = document.createElement("span");
-  span.textContent = texte;
-  item.append(strong, span);
+  item.className = "suggestion-item";
+  item.textContent = texte;
+  item.addEventListener("click", () => {
+    $("#question").value = texte;
+    $("#question").dispatchEvent(new Event("input"));
+    $("#question").focus();
+  });
   $("#analyse").appendChild(item);
 }
 
 async function analyserBrouillon() {
   const brouillon = $("#question").value.trim();
-  if (brouillon.length < 12 || !state.clesArmees || !state.prenom) return;
+  if (brouillon.length < 12 || !state.clesArmees) return;
   const sequence = ++state.analyseSequence;
-  $("#analyse").innerHTML = '<p class="muted">Les voix écoutent ton brouillon…</p>';
+  $("#analyse").innerHTML = '<p class="muted">L\'IA analyse ton brouillon…</p>';
   try {
     const response = await fetch("/api/brouillon/analyser", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -379,12 +580,11 @@ async function analyserBrouillon() {
     if (sequence !== state.analyseSequence) return;
     if (!response.ok) throw new Error(data.erreur || "Analyse indisponible");
     $("#analyse").innerHTML = "";
-    analyseItem("h", "IA homme · reformulation", data.question_reformulee || "Encore un peu de matière.");
-    (data.questions_femmes || []).forEach((question) => analyseItem("f", "IA femme · question parallèle", question));
-    analyseItem("f", "IA femme · prénom", data.analyse_prenom);
-    analyseItem("h", "IA homme · méthode", data.remarques_homme);
-    if (data.question_reformulee) parler(data.question_reformulee, "H");
-    if (data.questions_femmes?.[0]) parler(data.questions_femmes[0], "F");
+    if (data.suggestions && data.suggestions.length) {
+      data.suggestions.forEach((s) => suggestionItem(s));
+    } else {
+      $("#analyse").innerHTML = '<p class="muted">Continue d\'écrire pour obtenir des suggestions.</p>';
+    }
   } catch (error) {
     if (sequence === state.analyseSequence) $("#analyse").innerHTML = `<p class="muted">${esc(error.message)}</p>`;
   }
@@ -396,14 +596,123 @@ function questionSaisie() {
   state.analyseTimer = setTimeout(analyserBrouillon, 1800);
 }
 
+let resultatWorkflow = null;
+
+function peuplerWorkflows(workflows) {
+  const liste = Array.isArray(workflows) ? workflows : [];
+  const options = liste.map((workflow) => `<option value="${esc(workflow.id)}">${esc(workflow.nom)}</option>`).join("");
+  ["#workflow-question", "#workflow-reecriture"].forEach((selector) => {
+    const select = $(selector);
+    if (!select) return;
+    const valeur = select.value;
+    select.innerHTML = options || '<option value="">Aucun workflow</option>';
+    if (valeur && liste.some((workflow) => workflow.id === valeur)) select.value = valeur;
+  });
+  const agents = state.config?.agents || [];
+  const agentSelect = $("#agent-question");
+  if (agentSelect) {
+    const valeur = agentSelect.value;
+    agentSelect.innerHTML = agents.map((agent) => `<option value="${esc(agent.id)}">${esc(agent.nom)}</option>`).join("") || '<option value="">Aucun agent</option>';
+    if (valeur && agents.some((agent) => agent.id === valeur)) agentSelect.value = valeur;
+  }
+  $("#agents-disponibles").textContent = agents.length ? `Agents actifs : ${agents.map((agent) => agent.nom).join(", ")}` : "Agents universels disponibles.";
+}
+
+async function chargerWorkflows() {
+  try {
+    const response = await fetch("/api/workflows");
+    const data = await response.json();
+    peuplerWorkflows(data.workflows || []);
+  } catch (_) {}
+}
+
+function afficherResultatWorkflow(data) {
+  resultatWorkflow = data;
+  const etapes = (data.steps || []).map((step) => `
+    <div class="workflow-step">
+      <strong>${esc(step.agent)}</strong>
+      <p>${esc(step.resultat || step.erreur || "")}</p>
+    </div>`).join("");
+  $("#workflow-resultat").innerHTML = `
+    <h4>${esc(data.nom || "Workflow")}</h4>
+    <div>${etapes}</div>
+    <p class="workflow-final"><strong>Résultat final :</strong> ${esc(data.resultat || "")}</p>`;
+  $("#utiliser-workflow").classList.toggle("hidden", !data.resultat);
+}
+
+async function testerWorkflow() {
+  const texte = $("#question").value.trim();
+  const workflowId = $("#workflow-question").value;
+  if (!texte || !workflowId) {
+    $("#workflow-resultat").textContent = "Écris une question et choisis un workflow.";
+    return;
+  }
+  const button = $("#tester-workflow");
+  button.disabled = true;
+  button.textContent = "EXÉCUTION…";
+  $("#workflow-resultat").textContent = "Les agents Agnes travaillent…";
+  try {
+    const response = await fetch("/api/workflows/executer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workflow_id: workflowId, texte, mode: "question" }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Workflow refusé");
+    afficherResultatWorkflow(data);
+  } catch (error) {
+    $("#workflow-resultat").textContent = error.message;
+    $("#utiliser-workflow").classList.add("hidden");
+  } finally {
+    button.disabled = false;
+    button.textContent = "TESTER SUR MA QUESTION";
+  }
+}
+
+async function testerAgent() {
+  const texte = $("#question").value.trim();
+  const agentId = $("#agent-question").value;
+  if (!texte || !agentId) {
+    $("#workflow-resultat").textContent = "Écris une question et choisis un agent.";
+    return;
+  }
+  const button = $("#tester-agent");
+  button.disabled = true;
+  button.textContent = "EXÉCUTION…";
+  $("#workflow-resultat").textContent = "L'agent Agnes travaille…";
+  try {
+    const response = await fetch("/api/agents/executer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_id: agentId, texte, mode: "question" }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Agent refusé");
+    afficherResultatWorkflow({
+      nom: data.nom, resultat: data.resultat,
+      steps: [{ agent: data.nom, resultat: data.resultat }],
+    });
+  } catch (error) {
+    $("#workflow-resultat").textContent = error.message;
+    $("#utiliser-workflow").classList.add("hidden");
+  } finally {
+    button.disabled = false;
+    button.textContent = "TESTER CET AGENT";
+  }
+}
+
+function utiliserResultatWorkflow() {
+  if (!resultatWorkflow?.resultat) return;
+  $("#question").value = resultatWorkflow.resultat;
+  $("#question").dispatchEvent(new Event("input"));
+  $("#question").focus();
+}
+
+// ————— Mission —————
 async function lancer() {
   const question = $("#question").value.trim();
   if (!question) return;
   if (!state.clesArmees) { frame("frame-cles"); return; }
-  if (!state.prenom) {
-    frame("frame-prenom");
-    $("#prenom-etat").textContent = "Valide un nouveau prénom pour lancer la mission.";
-    $("#prenom-etat").className = "form-note error";
+  if (!state.config?.config_complete) {
+    frame("frame-config");
     return;
   }
   clearTimeout(state.analyseTimer);
@@ -429,10 +738,11 @@ async function lancer() {
   }
 }
 
-async function reecrire(id, consignes) {
+async function reecrire(id, consignes, workflowId = "") {
   reinitialiserMission(); frame("frame-mission");
   const response = await fetch(`/api/mission/${id}/reecrire`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ consignes }),
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consignes, workflow_id: workflowId }),
   });
   const data = await response.json();
   if (!response.ok) log(data.erreur || "Réécriture refusée", "err");
@@ -440,6 +750,14 @@ async function reecrire(id, consignes) {
 
 $("#reecriture-go").addEventListener("click", () => {
   if (state.missionLivrable) reecrire(state.missionLivrable, $("#reecriture-consignes").value);
+});
+
+$("#workflow-reecriture-go").addEventListener("click", () => {
+  const workflowId = $("#workflow-reecriture").value;
+  if (state.missionLivrable && workflowId) {
+    $("#workflow-reecriture-etat").textContent = "Workflow de réécriture en cours…";
+    reecrire(state.missionLivrable, $("#reecriture-consignes").value, workflowId);
+  }
 });
 
 $("#enrichir-memoire").addEventListener("click", async () => {
@@ -452,8 +770,9 @@ $("#enrichir-memoire").addEventListener("click", async () => {
   if (response.ok) $("#observation").value = "";
 });
 
+// ————— Lecteur / animation —————
 async function decorSvg(scene) {
-  const decor = scene.decor || { type: "abstrait", palette: "algerie" };
+  const decor = scene.decor || { type: "abstrait", palette: "nuit" };
   const key = `${decor.type}/${decor.palette}`;
   if (!decors.has(key)) decors.set(key, await (await fetch(`/api/decor/${key}`)).text());
   return decors.get(key);
@@ -564,6 +883,7 @@ async function exporterFilm() {
 $("#export-mp4").addEventListener("click", exporterFilm);
 $("#p-export").addEventListener("click", exporterFilm);
 
+// ————— Connaissances & Médias —————
 function cartesStats(cible, stats) {
   const cartes = [
     ["Articles", stats.articles || 0],
@@ -656,7 +976,7 @@ async function testerMedias() {
 async function classerConnaissances() {
   const button = $("#kb-classifier");
   button.disabled = true;
-  $("#kb-etat").textContent = "L’IA range les articles…";
+  $("#kb-etat").textContent = "L'IA range les articles…";
   try {
     const response = await fetch("/api/connaissances/classer", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const data = await response.json();
@@ -670,13 +990,17 @@ async function classerConnaissances() {
   }
 }
 
+// ————— Thème —————
 function appliquerTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem("dz-theme", theme); } catch (_) {}
+  try { localStorage.setItem("star-theme", theme); } catch (_) {}
   $("#theme").textContent = theme === "nuit" ? "☀️" : "🌙";
 }
 
-$("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.prenom ? "frame-question" : state.clesArmees ? "frame-prenom" : "frame-cles"));
+// ————— Navigation —————
+$("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.config?.config_complete ? "frame-question" : state.clesArmees ? "frame-config" : "frame-cles"));
+$("#nav-config").addEventListener("click", () => frame("frame-config-avancee"));
+$("#nav-admin").addEventListener("click", async () => { frame("frame-admin"); await chargerAdmin(); });
 $("#nav-connaissances").addEventListener("click", async () => { frame("frame-connaissances"); await chargerConnaissances(); });
 $("#nav-medias").addEventListener("click", async () => { frame("frame-medias"); await chargerMedias(); });
 $("#kb-actualiser").addEventListener("click", chargerConnaissances);
@@ -686,6 +1010,7 @@ $("#kb-search").addEventListener("keydown", (event) => { if (event.key === "Ente
 $("#tester-medias").addEventListener("click", testerMedias);
 $("#theme").addEventListener("click", () => appliquerTheme(document.documentElement.dataset.theme === "nuit" ? "lumiere" : "nuit"));
 
+// ————— Événements SSE —————
 const sources = new EventSource("/api/events");
 sources.onmessage = (event) => {
   const ev = JSON.parse(event.data);
@@ -694,6 +1019,12 @@ sources.onmessage = (event) => {
       log(ev.texte, "sys"); mode("CLÉS ENREGISTRÉES"); break;
     case "alerte":
       log(ev.texte, "err"); mode("CLÉS REQUISES"); break;
+    case "config_requise":
+      log(ev.texte, "err"); break;
+    case "config":
+      state.config = ev.config;
+      appliquerConfig(ev.config);
+      break;
     case "profil":
       state.prenomSauve = ev.prenom || state.prenomSauve;
       if (state.prenom) $("#prenom-affiche").textContent = state.prenom;
@@ -724,14 +1055,24 @@ sources.onmessage = (event) => {
       else if (ev.statut === "pret") $("#export-etat").innerHTML = `✅ Film ${esc(ev.format)} prêt — <a href="${esc(ev.film)}" download>Télécharger</a>`;
       else if (ev.statut === "echec") $("#export-etat").textContent = `Export échoué : ${ev.erreur}`;
       break;
+    case "workflow_debut": log(`Workflow ${ev.nom || ev.workflow} démarré`, "sys"); break;
+    case "workflow_agent_debut": log(`Agent ${ev.agent || (ev.agents || []).join(", ")} en cours…`); break;
+    case "workflow_agent_fin": log(`✔ Agent ${ev.agent} a terminé`); break;
+    case "workflow_fin": log(`Workflow ${ev.nom || ev.workflow} terminé`, "sys"); break;
+    case "workflow_erreur": log(`Workflow ${ev.agent || ev.workflow} : ${ev.texte}`, "err"); break;
     case "erreur": log(ev.texte, "err"); $("#mission-status span").textContent = "ERREUR"; break;
   }
 };
 
+// ————— Événements —————
 $("#armer").addEventListener("click", armer);
-$("#valider-prenom").addEventListener("click", validerPrenom);
-$("#prenom").addEventListener("keydown", (event) => { if (event.key === "Enter") validerPrenom(); });
-$("#aller-question").addEventListener("click", () => frame("frame-question"));
+$("#valider-config").addEventListener("click", validerConfig);
+$("#modifier-questionnaire").addEventListener("click", modifierQuestionnaire);
+$("#tester-workflow").addEventListener("click", testerWorkflow);
+$("#tester-agent").addEventListener("click", testerAgent);
+$("#utiliser-workflow").addEventListener("click", utiliserResultatWorkflow);
+$("#reset-config").addEventListener("click", resetConfig);
+$("#cfg-prenom").addEventListener("keydown", (event) => { if (event.key === "Enter") validerConfig(); });
 $("#go").addEventListener("click", lancer);
 $("#question").addEventListener("input", questionSaisie);
 $("#analyser-maintenant").addEventListener("click", analyserBrouillon);
@@ -741,37 +1082,29 @@ $("#voix").addEventListener("click", () => {
   if (!state.voixActive) arreterParole();
 });
 
+// ————— Initialisation —————
 let themeInitial = "nuit";
-try { themeInitial = localStorage.getItem("dz-theme") || "nuit"; } catch (_) {}
+try { themeInitial = localStorage.getItem("star-theme") || "nuit"; } catch (_) {}
 appliquerTheme(themeInitial);
 rafraichirStats();
 
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("button");
-  if (!button || !state.voixActive || !("speechSynthesis" in window)) return;
-  if (button.id === "voix" && !state.voixActive) return;
-  const texte = state.prenom ? `${state.prenom}, vive l’Algérie !` : "Vive l’Algérie !";
-  state.fileTTS.unshift({ texte, voix: "F" });
-  if (state.fileTTS.length > 5) state.fileTTS = state.fileTTS.slice(0, 5);
-  viderFileTTS();
-});
-
-Promise.all([fetch("/api/flotte").then((response) => response.json()), fetch("/api/profil").then((response) => response.json())])
-  .then(([flotte, profil]) => {
-    state.prenomSauve = profil.prenom || "";
-    state.prenom = "";
-    $("#prenom").value = "";
-    $("#prenom").placeholder = state.prenomSauve ? "Nouveau prénom pour cette session" : "Ex. : Amine";
-    $("#prenom-affiche").textContent = "ami";
-    if (flotte.armee) {
-      afficherFlotte(flotte.cles);
-      $("#prenom-etat").textContent = "Clés mémorisées. Valide un nouveau prénom ; l’ancien ne sera pas utilisé pour la voix.";
-      $("#prenom-etat").className = "form-note success";
-      frame("frame-prenom");
+Promise.all([
+  fetch("/api/flotte").then((r) => r.json()),
+  fetch("/api/config").then((r) => r.json()),
+]).then(([flotte, config]) => {
+  state.config = config;
+  appliquerConfig(config);
+  chargerWorkflows();
+  if (flotte.armee) {
+    afficherFlotte(flotte.cles);
+    if (config.config_complete) {
+      frame("frame-question");
     } else {
-      mode("CLÉS REQUISES");
-      frame("frame-cles");
+      frame("frame-config");
     }
-  })
-  .catch(() => { mode("SERVEUR LOCAL"); frame("frame-cles"); });
-rafraichirHistorique();
+  } else {
+    mode("CLÉS REQUISES");
+    frame("frame-cles");
+  }
+  rafraichirHistorique();
+}).catch(() => { mode("SERVEUR LOCAL"); frame("frame-cles"); });

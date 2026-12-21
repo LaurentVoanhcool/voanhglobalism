@@ -32,7 +32,7 @@ class MediasTest(unittest.TestCase):
         atom = """<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>Culture</title><link href='https://example.org/culture'/><summary>Article</summary></entry></feed>""".encode()
         self.assertEqual(medias.parser_flux(atom)[0]["url"], "https://example.org/culture")
 
-    def test_base_notée_et_classification(self):
+    def test_base_notee_et_classification(self):
         self.assertEqual(len(medias.liste_medias()), 19)
         doc = {
             "url": "https://example.org/article", "titre": "Article",
@@ -46,7 +46,7 @@ class MediasTest(unittest.TestCase):
         item = medias.connaissances(categorie="Histoire algérienne")[0]
         self.assertEqual(item["texte"], "Contenu public")
 
-    def test_filtre_et_déduplique_les_sources(self):
+    def test_filtre_et_deduplique_les_sources(self):
         docs = [
             {"url": "https://example.org/a", "titre": "Paix", "texte": "paix"},
             {"url": "https://example.org/a", "titre": "Doublon"},

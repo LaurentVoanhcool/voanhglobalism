@@ -1,126 +1,132 @@
-# DZ-STAR-IA — la mémoire algérienne
+# STAR-IA — assistant IA universel, configurable et multi-agents
 
-DZ-STAR-IA est une application locale Windows qui transforme une question en **article algérien illustré, sourcé et animé**. Elle utilise les clés API Agnes pour une production réelle : il n’y a **aucun mode démo**.
+STAR-IA est une application locale Windows qui transforme une demande en **contenu illustré, sourcé et animé**. Elle utilise les clés API Agnes pour une production réelle : il n'y a **aucun mode démo**.
 
-## Installation Windows en un seul fichier
+Le système n'impose ni pays, ni culture, ni format. Un questionnaire d'installation complet configure le contexte, le public, les domaines, le ton, les valeurs, les contraintes, les sources, les agents et les workflows.
+
+## Installation Windows
 
 Télécharge et double-clique **[STARSHIP.bat](STARSHIP.bat)**.
 
 Le script :
 
-1. vérifie curl et tar, fournis avec Windows 10/11 ;
-2. utilise Python 3 ou installe Python 3.12 avec Winget si nécessaire ;
-3. télécharge le code de ce dépôt dans le dossier du `.bat` ;
-4. crée `.venv` et installe FastAPI, Uvicorn, HTTPX et Pydantic ;
-5. installe ffmpeg pour l’export MP4 si possible ;
-6. ouvre **http://127.0.0.1:7891** dans le navigateur.
+1. vérifie curl, tar et Python ;
+2. récupère la date du dernier commit GitHub ;
+3. compare cette date à `.star-ia-commit-date`, enregistré après la dernière installation ;
+4. ne télécharge le code que si une mise à jour est disponible, sauf si le contrôle distant est impossible ;
+5. conserve `.venv`, les clés, les médias et la configuration ;
+6. installe les dépendances Python uniquement si elles sont absentes ;
+7. installe ffmpeg si possible et ouvre **http://127.0.0.1:7891**.
 
-Le serveur reste lié à `127.0.0.1`. Les clés, l’archive et la mémoire sont stockés dans `PROFILE\STARTRECK` et ne sont pas commités.
+Le serveur reste lié à `127.0.0.1`. Les données locales sont stockées dans `PROFILE\STARTRECK`.
 
-## Le parcours en quatre cadres
+## Questionnaire d'installation
 
-1. **Clés API Agnes** : colle une ou plusieurs clés, une par ligne, au format `sk-…` ou `label|rpm|sk-…`, puis valide. Un tutoriel intégré explique comment utiliser un compte Gmail et créer une clé si l’offre gratuite Agnes le permet. Les clés sont enregistrées localement ; les appels réels commencent avec la mission.
-2. **Prénom** : l’utilisateur indique le prénom qui sera utilisé par les deux voix.
-3. **Rencontre** : les voix femme et homme jouent la courte mise en scène d’accueil, avec le bouton pour couper ou réactiver le son.
-4. **Question** : le champ multi-lignes reçoit le projet. Pendant la saisie, une analyse temporisée reformule la demande, propose des questions parallèles et commente le prénom sans stéréotype. Le bouton principal lance la production réelle.
+Le formulaire demande :
 
-Au démarrage, si les clés sont déjà sauvegardées, l’écran des clés et l’accueil complet sont ignorés : l’application ouvre directement le cadre du prénom. Le prénom sauvegardé n’est pas réutilisé automatiquement pour la voix de la session. Tant qu’un nouveau prénom n’est pas validé, chaque bouton dit uniquement **« Vive l’Algérie ! »**. Après validation, la personnalisation utilise le nouveau prénom.
+- prénom et nom de l'assistant ;
+- **contexte libre** : pays, culture, entreprise, association ou toute autre situation ;
+- langue, public cible, domaines, ton et format privilégié ;
+- but principal de l'assistant ;
+- valeurs, contraintes et sources à privilégier ;
+- agents supplémentaires souhaités ;
+- workflow personnalisé souhaité.
 
-Les voix utilisent les voix françaises disponibles dans le navigateur via `speechSynthesis`. Elles ne sont pas exportées dans le MP4.
+Les réponses sont enregistrées dans `configuration.json` et injectées dans les prompts. Les agents personnalisés sont ajoutés au catalogue ; un workflow personnel peut être créé à partir des agents actifs. L'administrateur peut ensuite modifier tout le catalogue en JSON.
 
-## Article et mémoire algérienne
+## Agents Agnes et workflows multi-agents
 
-Le serveur réutilise la flotte Agnes, la recherche multi-sources, la relecture et l’archive. Les prompts imposent :
+Les agents sont des **agents logiques exécutés par les modèles Agnes via la flotte API existante** : analyste, rédacteur, vérificateur et éditeur par défaut. Chaque agent reçoit la configuration complète de l'utilisateur.
 
-- une vision algérienne de paix, d’humanisme, de liberté, de dignité, de solidarité, d’antiracisme, d’anticolonialisme et de refus de l’islamophobie ;
-- des références à la littérature, à la chanson, au cinéma, à la pensée et à la résistance algériennes ;
-- des experts algériens identifiables ou des figures culturelles clairement présentées comme telles ;
-- aucune citation, parole de chanson, donnée chiffrée ou qualification d’expert inventée : une limite doit être signalée si la source n’est pas vérifiable ;
-- une prose longue, claire et agréable, structurée autour de la demande exacte ;
-- **10 illustrations** demandées au modèle d’images, avec interdiction de nudité et de texte dans les images.
+Un workflow peut être :
 
-La mémoire locale `memoire_algerienne.json` conserve le prénom et les observations ajoutées par l’utilisateur. Le bloc **Enrichir la mémoire** permet d’enrichir progressivement la définition collective de « qu’est-ce qu’un vrai Algérien ? » ; ces observations sont injectées dans les prompts suivants.
+- **séquentiel** : chaque agent reçoit les résultats des agents précédents ;
+- **parallèle** : plusieurs agents analysent le même texte et leurs réponses sont regroupées.
 
-Les graphiques ne reprennent pas les compteurs des moteurs de recherche. Ils sont construits uniquement à partir de valeurs numériques explicitement présentes dans un document source et rattachées à son URL. Si aucune donnée n’est suffisamment traçable, l’interface le dit et ne fabrique pas de graphique.
+Workflows fournis par défaut :
 
-## Médias RSS/Atom et base de connaissances
+- **Optimiser la question** ;
+- **Rédaction multi-agents** ;
+- **Contrôle qualité croisé**.
 
-Les moteurs de recherche existants sont vérifiés **sans clé API** : DuckDuckGo, Wikipédia FR/EN, Google News RSS, OpenAlex et Archive.org. Ils sont complétés par `server/medias_seed.json`, qui contient 19 médias français, européens et algériens avec leur flux public RSS ou Atom.
+Dans l'écran de question, choisir un **agent seul** ou un workflow et cliquer sur **Tester** exécute Agnes avant la validation. Le bouton **Utiliser le résultat** place la synthèse dans le champ de question.
 
-Les flux retenus au test initial comprennent notamment TSA Algérie, Liberté Algérie, El Watan via Feedburner, Le Monde, Figaro, franceinfo, Libération, RFI, Euronews France, The Guardian et Courrier international — rubrique Algérie. Les candidats indisponibles restent dans la base avec leur statut mesuré pour permettre une revalidation ultérieure.
+Dans le bloc de réécriture, **Réécrire avec ce workflow** exécute le workflow sur l'ancien article et injecte son apport dans les consignes de réécriture.
 
-`server/medias.py` utilise SQLite (`PROFILE\STARTRECK\medias.db`) pour :
+## Administration
 
-- mesurer la disponibilité, le délai et les erreurs de chaque flux ;
-- calculer une priorité globale à partir de la fiabilité éditoriale indicative, de la priorité du média et de la disponibilité ;
-- lire les flux RSS/Atom, filtrer les articles par pertinence et dédupliquer les URL ;
-- extraire le texte public des articles, avec repli sur le résumé du flux si la page est inaccessible ;
-- enregistrer les articles dans une base de connaissances consultable depuis le bouton **Connaissances** ;
-- classer les articles par catégories et tags avec l’IA, sans modifier les faits sources.
+Le bouton **Admin** permet de modifier :
 
-Le bouton **Médias** permet de tester manuellement tous les flux. Les flux indisponibles ne sont pas utilisés. Les notes de fiabilité sont des indications éditoriales, pas une garantie de véracité : croiser les sources reste nécessaire.
+- les agents Agnes et leurs missions ;
+- les workflows, leurs étapes et leur mode ;
+- les prompts IA ;
+- les phrases de l'interface.
+
+Le bouton **Configuration** permet de rouvrir le questionnaire complet.
+
+## Production et mémoire
+
+Le serveur utilise la recherche multi-sources, la relecture, les illustrations et l'archive. Les prompts s'adaptent au contexte libre, au domaine, au public, au format et aux contraintes. Aucune référence à un pays n'est imposée.
+
+La mémoire locale conserve le profil, les observations et les personnalisations. Les graphiques sont construits uniquement à partir de valeurs numériques explicitement présentes dans une source et rattachées à son URL.
+
+## Médias et connaissances
+
+Les moteurs sans clé sont DuckDuckGo, Wikipédia FR/EN, Google News RSS, OpenAlex et Archive.org. `server/medias_seed.json` contient les flux RSS/Atom.
+
+`server/medias.py` utilise SQLite pour mesurer les flux, prioriser les sources, extraire les articles, constituer la base de connaissances et la classer avec l'IA.
 
 ## Animation et export
 
-Le bouton **ANIMER L’ÉMISSION** ouvre le lecteur existant, retravaillé avec les palettes algériennes. L’émission suit treize répliques :
-
-1. résumé de la question par la voix femme ;
-2. implications et genèse algérienne par la voix homme ;
-3. première solution ;
-4. mise en place concrète ;
-5. influence de l’Algérie dans le monde ;
-6. optimisation en Algérie ;
-7. chanson algérienne sourcée ;
-8. paroles seulement si elles sont vérifiables, sinon explication ;
-9. penseur algérien sourcé ;
-10. femme de la résistance algérienne, sans citation inventée ;
-11. conclusion adressée à l’utilisateur ;
-12. invitation à approfondir ;
-13. question importante à poser à l’IA.
-
-Le lecteur propose le **portrait TikTok 9:16** et le **paysage 16:9**. L’export MP4 utilise ffmpeg ; le texte est pré-enroulé et la police réduite pour limiter les débordements. La mise en page de l’article est également responsive : images, tableaux, code et longues URLs restent dans le cadre.
+Le bouton **ANIMER L'ÉMISSION** ouvre le lecteur. L'émission comporte treize répliques adaptées à la configuration. Le lecteur propose le portrait TikTok 9:16 et le paysage 16:9 ; l'export MP4 utilise ffmpeg.
 
 ## Architecture
 
 ```
-STARSHIP.bat                 installateur et lanceur Windows
+STARSHIP.bat                 installateur avec contrôle de date
 server/
-  main.py                    routes HTTP, SSE, profil, mémoire, missions, export
-  maitre.py                  orchestration, 10 images, 13 répliques, archive
-  agents.py                  charte algérienne et prompts sourcés
-  memoire.py                 profil local et observations persistantes
-  medias.py                  SQLite, flux RSS/Atom, extraction et connaissances
-  medias_seed.json           registre des médias et de leurs flux publics
-  fleet.py                   clés Agnes, quotas, quarantaine, images
+  main.py                    routes HTTP, SSE, configuration, missions et export
+  config.py                  questionnaire libre, prompts, agents et workflows
+  workflows.py               exécution séquentielle et parallèle des agents Agnes
+  agents.py                  construction des prompts
+  maitre.py                  orchestration des productions
+  memoire.py                 compatibilité avec l'ancien stockage
+  medias.py                  SQLite, flux RSS/Atom et connaissances
+  medias_seed.json           registre des médias
+  fleet.py                   clés Agnes, quotas et images
   leecher.py                 recherche multi-sources
-  scenes.py                  décors SVG animés, palettes algériennes
-  rendu.py                   export MP4 portrait/paysage
+  scenes.py                  décors SVG animés
+  rendu.py                   export MP4
 web/
-  index.html                 quatre cadres et lecteur
-  hud.css                    interface responsive vert/blanc/rouge
-  hud.js                     voix, analyse du brouillon, SSE, article, export
-  assets/                    drapeau, GIF et motif avec licences
-  vendor/chart.umd.min.js    Chart.js vendu localement
+  index.html                 questionnaire, question, mission et administration
+  hud.css                    interface responsive
+  hud.js                     configuration, workflows, SSE et lecteur
+  assets/                    visuels et licences
+  vendor/chart.umd.min.js    Chart.js local
 ```
 
 ## API principales
 
 | Route | Rôle |
 |---|---|
-| `POST /api/cles` | enregistrer les clés Agnes et retourner leur état |
-| `GET/POST /api/profil` | lire ou enregistrer le prénom local |
-| `POST /api/memoire` | ajouter une observation à la mémoire |
-| `POST /api/brouillon/analyser` | analyser le texte en cours de saisie |
-| `GET /api/medias` | registre, scores et disponibilité des médias |
-| `POST /api/medias/tester` | revalider les flux RSS/Atom |
-| `GET /api/connaissances` | rechercher/filtrer la base de connaissances |
-| `POST /api/connaissances/classer` | classer les articles avec l’IA |
-| `POST /api/mission` | `{ "question": "…", "prenom": "…" }` |
-| `GET /api/events` | flux SSE de production et de voix |
-| `GET /api/mission/{id}` | état, article, images, données et manifest |
-| `POST /api/mission/{id}/export` | `{ "format": "portrait|paysage" }` |
-| `GET /api/mission/{id}/film` | télécharger le MP4 rendu |
-| `GET /api/historique` | archive locale des missions |
+| `GET/POST /api/config` | configuration publique et mise à jour du profil |
+| `POST /api/config/questionnaire` | enregistrer le questionnaire complet |
+| `GET /api/admin/config` | configuration admin complète |
+| `POST /api/config/agents` | modifier le catalogue des agents |
+| `POST /api/config/workflows` | modifier les workflows |
+| `GET /api/agents` | agents actifs |
+| `POST /api/agents/executer` | exécuter un agent seul |
+| `GET /api/workflows` | workflows disponibles |
+| `POST /api/workflows/executer` | exécuter un workflow sur un texte |
+| `POST /api/config/phrase` | modifier une phrase |
+| `POST /api/config/prompt` | modifier un prompt |
+| `POST /api/config/reset` | réinitialiser la configuration |
+| `POST /api/cles` | enregistrer les clés Agnes |
+| `POST /api/brouillon/analyser` | obtenir des suggestions de prompt |
+| `POST /api/mission` | lancer une production, avec `workflow_id` optionnel |
+| `POST /api/mission/{id}/reecrire` | réécrire avec consignes et `workflow_id` optionnel |
+| `GET /api/events` | flux SSE |
+| `GET /api/historique` | archive locale |
 
 ## Vérifications
 
@@ -130,8 +136,8 @@ python -m py_compile server/*.py
 node --check web/hud.js
 ```
 
-Le thème **nuit** propose un habillage futuriste à grille et liserés algériens ; le thème clair conserve l’écran d’accueil blanc. Chaque bouton active aussi l’annonce vocale « [prénom], vive l’Algérie ! », sauf lorsque le son est coupé.
+Les tests du moteur multi-agents simulent les appels Agnes et ne consomment aucune clé API.
 
 ## Visuels et licences
 
-Les licences sont détaillées dans [web/assets/LICENCES.md](web/assets/LICENCES.md). Le drapeau SVG provient de Wikimedia Commons en domaine public ; le GIF animé et le motif géométrique sont originaux au projet. Aucune ressource visuelle n’est obligatoirement chargée depuis un CDN : l’interface fonctionne hors ligne après installation.
+Les licences sont détaillées dans [web/assets/LICENCES.md](web/assets/LICENCES.md). L'interface peut fonctionner hors ligne après installation.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DZ-STAR-IA — Vive l’Algérie</title>
+<title>STAR-IA — Votre assistant IA configurable</title>
 <link rel="stylesheet" href="/hud.css">
 <script src="/vendor/chart.umd.min.js"></script>
 </head>
@@ -11,11 +11,13 @@
 <div class="fond-motif" aria-hidden="true"></div>
 <header class="topbar">
   <div class="brand">
-    <img src="/assets/drapeau-algerie.svg" alt="Drapeau algérien" class="brand-flag">
-    <div><strong>DZ<span>STAR</span>IA</strong><small>la mémoire algérienne</small></div>
+    <img src="/assets/drapeau-algerie.svg" alt="Drapeau" class="brand-flag hidden" id="brand-flag">
+    <div><strong>STAR<span>IA</span></strong><small id="brand-subtitle">votre assistant configurable</small></div>
   </div>
   <nav class="nav-options" aria-label="Options du tableau de bord">
     <button id="nav-atelier" type="button">Atelier</button>
+    <button id="nav-config" type="button">Configuration</button>
+    <button id="nav-admin" type="button">Admin</button>
     <button id="nav-connaissances" type="button">Connaissances <span id="kb-count" class="nav-count">0</span></button>
     <button id="nav-medias" type="button">Médias</button>
     <button id="theme" type="button" title="Changer de thème">🌙</button>
@@ -25,13 +27,13 @@
 </header>
 
 <main id="app">
-  <div id="chargement" class="chargement"><i class="red-dot large"></i><span>Vive l’Algérie !</span></div>
+  <div id="chargement" class="chargement"><i class="red-dot large"></i><span id="loading-texte">Chargement…</span></div>
+
   <section id="frame-cles" class="frame" aria-labelledby="titre-cles">
     <div class="welcome">
-      <img src="/assets/drapeau-algerie-anime.gif" alt="Drapeau algérien animé" class="welcome-flag">
       <i class="red-dot large"></i>
-      <p class="eyebrow">DZ-STAR-IA · PRODUCTION RÉELLE</p>
-      <h1 id="titre-cles">Vive l’Algérie,<br><em>la mecque de la résistance !</em></h1>
+      <p class="eyebrow">STAR-IA · PRODUCTION RÉELLE</p>
+      <h1 id="titre-cles">Configurez votre<br><em>assistant IA</em></h1>
       <p class="lead">Avant de commencer, ajoute tes clés API Agnes.<br>Elles resteront sur ta machine.</p>
     </div>
     <div class="card form-card">
@@ -52,61 +54,88 @@
     </div>
   </section>
 
-  <section id="frame-prenom" class="frame" aria-labelledby="titre-prenom">
+  <section id="frame-config" class="frame" aria-labelledby="titre-config">
     <div class="welcome compact">
       <i class="red-dot large"></i>
-      <p class="eyebrow">BIENVENUE CHEZ TOI</p>
-      <h1 id="titre-prenom">Comment l’IA doit-elle<br><em>t’appeler ?</em></h1>
-      <p class="lead">Ta voix et ton prénom resteront dans ce navigateur et ton dossier local.</p>
+      <p class="eyebrow">QUESTIONNAIRE D'INSTALLATION</p>
+      <h1 id="titre-config">Configurez tout votre<br><em>système IA</em></h1>
+      <p class="lead">Aucun pays n'est imposé : décris ton univers, tes besoins et tes agents.</p>
     </div>
-    <div class="card form-card narrow">
-      <label for="prenom">Ton prénom</label>
-      <input id="prenom" type="text" maxlength="40" autocomplete="given-name" placeholder="Ex. : Amine">
-      <button id="valider-prenom" class="primary" type="button">VALIDER MON PRÉNOM</button>
-      <p id="prenom-etat" class="form-note" aria-live="polite"></p>
-    </div>
-  </section>
-
-  <section id="frame-dialogue" class="frame" aria-labelledby="titre-dialogue">
-    <div class="card dialogue-card">
-      <p class="eyebrow">FRAME 3 · LA RENCONTRE</p>
-      <h1 id="titre-dialogue">On est sérieux en Algérie.</h1>
-      <div id="dialogue-intro" class="dialogue-lines" aria-live="polite"></div>
-      <button id="aller-question" class="primary" type="button">ALLER À MA QUESTION</button>
+    <div class="card form-card questionnaire-card">
+      <div class="questionnaire-grid">
+        <div><label for="cfg-prenom">Ton prénom *</label><input id="cfg-prenom" type="text" maxlength="40" placeholder="Ex. : Amine"></div>
+        <div><label for="cfg-nom-assistant">Nom de l'assistant</label><input id="cfg-nom-assistant" type="text" maxlength="80" placeholder="STAR-IA"></div>
+        <div><label for="cfg-contexte">Contexte libre : pays, culture, entreprise…</label><input id="cfg-contexte" type="text" maxlength="500" placeholder="Ex. : Japon, startup, association…"></div>
+        <div><label for="cfg-langue">Langue</label><input id="cfg-langue" type="text" maxlength="30" placeholder="français"></div>
+        <div><label for="cfg-public">Public cible</label><input id="cfg-public" type="text" maxlength="200" placeholder="Ex. : débutants, experts…"></div>
+        <div><label for="cfg-domaine">Domaines</label><input id="cfg-domaine" type="text" maxlength="300" placeholder="Ex. : code, culture, santé…"></div>
+        <div><label for="cfg-ton">Ton souhaité</label><input id="cfg-ton" type="text" maxlength="200" placeholder="Ex. : pédagogique, direct…"></div>
+        <div><label for="cfg-format">Format privilégié</label><input id="cfg-format" type="text" maxlength="200" placeholder="Ex. : article, tutoriel, code…"></div>
+      </div>
+      <label for="cfg-but" style="margin-top:16px">But principal de ton assistant *</label>
+      <textarea id="cfg-but" rows="3" placeholder="Décris ce que ton assistant doit produire ou faire…"></textarea>
+      <label for="cfg-valeurs" style="margin-top:16px">Valeurs, séparées par des virgules</label>
+      <input id="cfg-valeurs" type="text" maxlength="500" placeholder="rigueur, créativité, respect…">
+      <label for="cfg-contraintes" style="margin-top:16px">Contraintes et règles particulières</label>
+      <textarea id="cfg-contraintes" rows="2" placeholder="Ex. : ne pas inventer les sources, rester prudent en santé…"></textarea>
+      <label for="cfg-sources" style="margin-top:16px">Sources à privilégier</label>
+      <input id="cfg-sources" type="text" maxlength="500" placeholder="Ex. : documentation officielle, presse…">
+      <label for="cfg-agents" style="margin-top:16px">Agents supplémentaires souhaités</label>
+      <input id="cfg-agents" type="text" maxlength="500" placeholder="Ex. : codeur, traducteur, analyste financier…">
+      <label for="cfg-workflows" style="margin-top:16px">Workflow personnalisé souhaité</label>
+      <input id="cfg-workflows" type="text" maxlength="500" placeholder="Ex. : pipeline de publication…">
+      <button id="valider-config" class="primary" type="button">VALIDER MA CONFIGURATION</button>
+      <p id="config-etat" class="form-note" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="frame-question" class="frame" aria-labelledby="titre-question">
     <div class="question-heading">
-      <p class="eyebrow">FRAME 4 · TON PROJET</p>
+      <p class="eyebrow">TON PROJET</p>
       <h1 id="titre-question">Quelle est votre question, <span id="prenom-affiche">ami</span> ?</h1>
-      <p class="lead">Dis-nous si tu es <strong>tordu</strong> ou <strong>fier algérien</strong>.</p>
+      <p class="lead" id="question-lead">Décris votre demande dans tous les domaines.</p>
     </div>
     <div class="question-layout">
       <div class="card form-card question-card">
         <label for="question">Ta question ou ton projet</label>
-        <textarea id="question" rows="9" placeholder="Écris ta demande exacte… plus tu donnes de contexte, plus l’article sera précis."></textarea>
+        <textarea id="question" rows="9" placeholder="Écris ta demande exacte… plus tu donnes de contexte, plus la réponse sera précise."></textarea>
         <div class="question-actions">
-          <button id="go" class="primary" type="button">CRÉER MON ARTICLE ALGÉRIEN</button>
+          <button id="go" class="primary" type="button">CRÉER MON CONTENU</button>
           <span id="compteur-texte">0 caractère</span>
         </div>
-        <p class="form-note">Pendant l’écriture, les deux voix reformulent ta demande et posent des questions utiles.</p>
+        <p class="form-note">Teste un agent ou un workflow avant de valider ta question.</p>
       </div>
-      <div class="card analyse-card">
-        <div class="analyse-title"><span>LA CONVERSATION PENDANT QUE TU ÉCRIS</span><button id="analyser-maintenant" type="button" title="Lancer l’analyse">↻</button></div>
-        <div id="analyse" class="analyse-lines"><p class="muted">Commence à écrire : les voix analysent ta demande.</p></div>
+      <div class="question-side">
+        <div class="card analyse-card">
+          <div class="analyse-title"><span id="analyse-titre">SUGGESTIONS DE PROMPT</span><button id="analyser-maintenant" type="button" title="Lancer l'analyse">↻</button></div>
+          <div id="analyse" class="analyse-lines"><p class="muted">Commence à écrire : l'IA analysera ta demande.</p></div>
+        </div>
+        <div class="card workflow-card">
+          <div class="analyse-title"><span id="agents-titre">AGENTS & WORKFLOWS AGNES</span></div>
+          <p id="agents-disponibles" class="muted"></p>
+          <label for="agent-question">Agent seul</label>
+          <select id="agent-question"></select>
+          <button id="tester-agent" class="secondary workflow-agent-button" type="button">TESTER CET AGENT</button>
+          <label for="workflow-question">Workflow à tester</label>
+          <select id="workflow-question"></select>
+          <div class="workflow-actions">
+            <button id="tester-workflow" class="secondary" type="button">TESTER SUR MA QUESTION</button>
+            <button id="utiliser-workflow" class="secondary hidden" type="button">UTILISER LE RÉSULTAT</button>
+          </div>
+          <div id="workflow-resultat" class="workflow-resultat" aria-live="polite"></div>
+        </div>
       </div>
     </div>
   </section>
 
   <section id="frame-mission" class="frame" aria-labelledby="titre-mission">
     <div class="mission-top">
-      <div><p class="eyebrow">ATELIER DZ-STAR-IA</p><h1 id="titre-mission">Ton article prend vie.</h1></div>
+      <div><p class="eyebrow">ATELIER STAR-IA</p><h1 id="titre-mission">Ton contenu prend vie.</h1></div>
       <div id="mission-status" class="status"><i class="red-dot"></i><span>EN COURS</span></div>
     </div>
     <div class="mission-grid">
       <aside class="card mission-side">
-        <h2>Le fil de l’IA</h2>
+        <h2>Le fil de l'IA</h2>
         <div id="flux" class="flux" aria-live="polite"></div>
         <h2>Plan</h2>
         <div id="plan" class="plan"></div>
@@ -114,11 +143,11 @@
         <div id="flotte" class="flotte"></div>
       </aside>
       <article class="card article-card">
-        <div id="livrable" class="livrable"><p class="muted">L’article apparaîtra ici, entièrement mis en page.</p></div>
+        <div id="livrable" class="livrable"><p class="muted">Le contenu apparaîtra ici, entièrement mis en page.</p></div>
         <div id="charts" class="charts"></div>
         <p id="data-note" class="data-note"></p>
         <div id="actions-livrable" class="actions-livrable hidden">
-          <button id="animer" class="secondary" type="button">▶ ANIMER L’ÉMISSION</button>
+          <button id="animer" class="secondary" type="button">▶ ANIMER L'ÉMISSION</button>
           <button id="export-mp4" class="secondary" type="button">⬇ EXPORTER EN MP4</button>
           <div class="format-buttons" aria-label="Format de l’export">
             <button id="format-portrait" class="active" type="button">📱 Portrait TikTok 9:16</button>
@@ -127,16 +156,20 @@
           <p id="export-etat" class="form-note"></p>
         </div>
         <details id="memoire-bloc" class="memory-block hidden">
-          <summary>Enrichir la mémoire « qu’est-ce qu’un vrai Algérien ? »</summary>
-          <p>Ajoute une valeur, une leçon ou une précision pour les prochains articles.</p>
-          <textarea id="observation" rows="3" placeholder="Ex. : privilégier l’écoute et le respect des femmes…"></textarea>
+          <summary id="memoire-summary">Enrichir la mémoire</summary>
+          <p>Ajoute une valeur, une leçon ou une précision pour les prochaines productions.</p>
+          <textarea id="observation" rows="3" placeholder="Ex. : privilégier la clarté et les sources…"></textarea>
           <button id="enrichir-memoire" class="secondary" type="button">ENRICHIR LA MÉMOIRE</button>
           <p id="memoire-etat" class="form-note"></p>
         </details>
         <details id="reecriture" class="memory-block hidden">
-          <summary>Réécrire avec mémoire</summary>
+          <summary>Réécrire avec mémoire et agents</summary>
           <textarea id="reecriture-consignes" rows="3" placeholder="Tes consignes de réécriture…"></textarea>
+          <label for="workflow-reecriture" style="margin-top:12px">Workflow de réécriture</label>
+          <select id="workflow-reecriture"></select>
           <button id="reecriture-go" class="secondary" type="button">RÉÉCRIRE</button>
+          <button id="workflow-reecriture-go" class="secondary" type="button">RÉÉCRIRE AVEC CE WORKFLOW</button>
+          <p id="workflow-reecriture-etat" class="form-note"></p>
         </details>
       </article>
       <aside class="card mission-side">
@@ -145,6 +178,42 @@
       </aside>
     </div>
   </section>
+
+  <section id="frame-config-avancee" class="frame" aria-labelledby="titre-config-avancee">
+    <div class="section-heading">
+      <div><p class="eyebrow">PARAMÉTRAGE</p><h1 id="titre-config-avancee">Configuration</h1><p class="lead">Modifie le questionnaire complet et les phrases du système.</p></div>
+    </div>
+    <div class="card form-card" style="width:min(800px,100%)">
+      <h3 style="color:var(--vert);margin-bottom:16px">Questionnaire complet</h3>
+      <div id="config-resume" class="config-resume"></div>
+      <button id="modifier-questionnaire" class="primary" type="button">MODIFIER LE QUESTIONNAIRE</button>
+      <p id="adv-config-etat" class="form-note" aria-live="polite"></p>
+    </div>
+    <div class="card form-card" style="width:min(800px,100%);margin-top:20px">
+      <h3 style="color:var(--vert);margin-bottom:16px">Phrases personnalisables</h3>
+      <div id="phrases-list"></div>
+    </div>
+  </section>
+
+  <section id="frame-admin" class="frame" aria-labelledby="titre-admin">
+    <div class="section-heading">
+      <div><p class="eyebrow">ADMINISTRATION</p><h1 id="titre-admin">Agents, workflows, prompts & phrases</h1><p class="lead">Tout est modifiable, y compris les agents Agnes et leurs enchaînements.</p></div>
+      <button id="reset-config" class="secondary" type="button">↻ Réinitialiser</button>
+    </div>
+    <div class="card form-card admin-card">
+      <h3 style="color:var(--vert);margin-bottom:16px">Agents Agnes</h3>
+      <div id="agents-list"></div>
+    </div>
+    <div class="card form-card admin-card">
+      <h3 style="color:var(--vert);margin-bottom:16px">Workflows multi-agents</h3>
+      <div id="workflows-list"></div>
+    </div>
+    <div class="card form-card admin-card">
+      <h3 style="color:var(--vert);margin-bottom:16px">Prompts IA</h3>
+      <div id="prompts-list"></div>
+    </div>
+  </section>
+
   <section id="frame-connaissances" class="frame" aria-labelledby="titre-connaissances">
     <div class="section-heading">
       <div><p class="eyebrow">MÉMOIRE DOCUMENTAIRE</p><h1 id="titre-connaissances">Base de connaissances</h1><p class="lead">Les articles lus, leurs sources et leurs catégories, rangés par l’IA.</p></div>
@@ -154,7 +223,7 @@
     <div class="card kb-toolbar">
       <input id="kb-search" type="search" placeholder="Rechercher dans la base…">
       <select id="kb-category" aria-label="Filtrer par catégorie"><option value="">Toutes les catégories</option></select>
-      <button id="kb-classifier" class="primary" type="button">CLASSER AVEC L’IA</button>
+      <button id="kb-classifier" class="primary" type="button">CLASSER AVEC L'IA</button>
     </div>
     <p id="kb-etat" class="form-note"></p>
     <div id="connaissances" class="kb-grid"></div>
@@ -162,7 +231,7 @@
 
   <section id="frame-medias" class="frame" aria-labelledby="titre-medias">
     <div class="section-heading">
-      <div><p class="eyebrow">Radar des sources · RSS / Atom</p><h1 id="titre-medias">Médias & disponibilité</h1><p class="lead">Flux publics français, européens et algériens, mesurés et priorisés sans clé API.</p></div>
+      <div><p class="eyebrow">Radar des sources · RSS / Atom</p><h1 id="titre-medias">Médias & disponibilité</h1><p class="lead">Flux publics mesurés et priorisés sans clé API.</p></div>
       <button id="tester-medias" class="secondary" type="button">TESTER LES FLUX</button>
     </div>
     <div class="stats-grid" id="media-stats"></div>
@@ -171,7 +240,7 @@
   </section>
 </main>
 
-<div id="parole" class="parole" aria-live="polite"><span class="red-dot"></span><span id="parole-texte">Les voix de l’IA apparaîtront ici.</span></div>
+<div id="parole" class="parole" aria-live="polite"><span class="red-dot"></span><span id="parole-texte">Les voix de l'IA apparaîtront ici.</span></div>
 
 <div id="player" class="player hidden" role="dialog" aria-modal="true" aria-label="Animation de l’article">
   <div class="player-box">

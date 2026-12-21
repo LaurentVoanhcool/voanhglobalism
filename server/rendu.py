@@ -29,7 +29,7 @@ def trouver_ffmpeg() -> str | None:
     if exe:
         return exe
     candidats = [
-        Path.home() / "AppData" / "Local" / "DZ-STAR-IA" / "ffmpeg" / "bin" / "ffmpeg.exe",
+        Path.home() / "AppData" / "Local" / "STAR-IA" / "ffmpeg" / "bin" / "ffmpeg.exe",
         Path.home() / "AppData" / "Local" / "STARSHIP" / "ffmpeg" / "bin" / "ffmpeg.exe",
     ]
     return next((str(chemin) for chemin in candidats if chemin.exists()), None)
