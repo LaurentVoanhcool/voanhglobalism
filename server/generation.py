@@ -42,10 +42,28 @@ def _workflows(items, agents: list[dict]) -> list[dict]:
             continue
         item = dict(item)
         etapes = []
-        for etape in item.get("etapes") or []:
+        for etape_index, etape in enumerate(item.get("etapes") or []):
             reference = etape if isinstance(etape, str) else etape.get("agent", "") if isinstance(etape, dict) else ""
             cle = config.slug(str(reference))
-            etapes.append({"agent": correspondances.get(cle, agents[0]["id"])})
+            if cle not in correspondances:
+                raise ValueError(f"Le workflow référence un agent inconnu : {reference}")
+            nettoye = dict(etape) if isinstance(etape, dict) else {}
+            nettoye["agent"] = correspondances[cle]
+            if nettoye.get("id"):
+                nettoye["id"] = config.slug(str(nettoye["id"]))
+            elif item.get("mode") == "dag":
+                nettoye["id"] = f"etape-{etape_index + 1}"
+            if nettoye.get("depends_on"):
+                dependencies = []
+                for dependency in nettoye["depends_on"]:
+                    dep = config.slug(str(dependency))
+                    if dep not in correspondances and dep not in {
+                        config.slug(str(e.get("id", ""))) for e in item.get("etapes") or [] if isinstance(e, dict)
+                    }:
+                        raise ValueError(f"Le workflow référence une dépendance inconnue : {dependency}")
+                    dependencies.append(correspondances.get(dep, dep))
+                nettoye["depends_on"] = dependencies
+            etapes.append(nettoye)
         item["etapes"] = etapes or [{"agent": agents[0]["id"]}]
         item["personnalise"] = True
         normalises.append(item)
@@ -70,6 +88,7 @@ Règles :
 - crée 3 à 5 agents avec des rôles spécialisés complémentaires ;
 - crée 2 workflows courts : un pour optimiser une question et un pour produire/réécrire ;
 - chaque workflow doit référencer les identifiants des agents créés ;
+- pour un workflow en mode dag, ajoute un id à chaque étape et des depends_on valides ;
 - les agents doivent améliorer la qualité, vérifier les sources et ne jamais inventer ;
 - la recherche web et la relecture qualité restent obligatoire dans la mission principale.
 

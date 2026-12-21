@@ -12,7 +12,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, annuaire, config, fleet, generation, leecher, maitre, medias, rendu, scenes, workflows
+from . import agents, annuaire, animation, coding, config, fleet, generation, leecher, maitre, medias, rendu, scenes, workflows
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 app = FastAPI(title="STAR-IA")
@@ -128,6 +128,10 @@ class DemandeAnnuaireManuel(BaseModel):
     description: str = ""
 
 
+class DemandePortail(BaseModel):
+    question: str
+
+
 class DemandeConnaissanceManuelle(BaseModel):
     url: str
     titre: str = ""
@@ -182,6 +186,7 @@ async def demarrage() -> None:
                            "texte": f"STAR-IA armé — {n} clé(s) API "
                            f"détectée(s) ({origine}). Production réelle.",
                            "cles": n})
+        asyncio.create_task(fleet.FLOTTE.decouvrir_modeles())
     else:
         await BUS.publier({"type": "alerte",
                            "texte": "Aucune clé API : colle tes clés dans le cadre "
@@ -214,6 +219,8 @@ app.mount("/vendor", StaticFiles(directory=str(WEB / "vendor"),
                                  check_dir=False), name="vendor")
 app.mount("/assets", StaticFiles(directory=str(WEB / "assets"),
                                  check_dir=False), name="assets")
+app.mount("/portails", StaticFiles(directory=str(coding._dossier_racine()),
+                                   check_dir=False), name="portails")
 
 
 # ————— configuration —————
@@ -443,6 +450,31 @@ async def flotte() -> JSONResponse:
                                      fleet.FLOTTE.chemins_cles()[:3]]})
 
 
+@app.post("/api/flotte/modeles")
+async def decouvrir_modeles_api() -> JSONResponse:
+    if not fleet.FLOTTE.cles:
+        return JSONResponse({"erreur": "Aucune clé API armée."}, status_code=503)
+    try:
+        stats = await asyncio.wait_for(fleet.FLOTTE.decouvrir_modeles(), timeout=45)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Découverte des modèles impossible : {str(exc)[:240]}"},
+                            status_code=502)
+    return JSONResponse({"ok": True, "cles": stats})
+
+
+@app.post("/api/portail/generer")
+async def generer_portail_api(d: DemandePortail) -> JSONResponse:
+    try:
+        resultat = await asyncio.wait_for(coding.generer(d.question), timeout=240)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Portail indisponible : {str(exc)[:240]}"}, status_code=502)
+    await BUS.publier({"type": "portail_genere", "id": resultat["id"],
+                       "preview": resultat["preview"], "fichiers": len(resultat["files"])})
+    return JSONResponse({"ok": True, **resultat})
+
+
 # ————— medias —————
 @app.get("/api/medias")
 async def liste_medias_api() -> JSONResponse:
@@ -618,6 +650,17 @@ async def decor(type_: str, palette: str) -> HTMLResponse:
     return HTMLResponse(scenes.decor_svg(type_, palette), media_type="image/svg+xml")
 
 
+@app.get("/api/mission/{mid}/scene/{index}.svg")
+async def scene_emission_svg(mid: int, index: int) -> HTMLResponse:
+    mission = MISSIONS.get(mid)
+    manifest = mission.manifest if mission else next(
+        (e.get("manifest") or [] for e in maitre.charger_archive() if e.get("id") == mid), [],
+    )
+    if index < 0 or index >= len(manifest):
+        return HTMLResponse("Scène introuvable", status_code=404)
+    return HTMLResponse(animation.scene_svg(manifest[index]), media_type="image/svg+xml")
+
+
 async def _lancer_mission(question: str, consignes: str = "",
                           ancien_article: str = "", prenom: str = "",
                           workflow_id: str = "") -> JSONResponse:
@@ -637,15 +680,11 @@ async def _lancer_mission(question: str, consignes: str = "",
             apport_agents = resultat_workflow.get("resultat", "")
         except Exception as exc:
             return JSONResponse({"erreur": f"Workflow refusé : {str(exc)[:300]}"}, status_code=502)
-    try:
-        generation_question = await generation.generer_pour_question(question.strip())
-    except Exception as exc:
-        generation_question = {"agents": [], "workflow": None, "erreur": str(exc)[:300]}
     _COMPTEUR += 1
     mid = _COMPTEUR
     mission = maitre.Mission(mid, question.strip(), consignes, ancien_article,
-                             prenom, apport_agents=apport_agents,
-                             generation_question=generation_question)
+                             prenom, apport_agents=apport_agents)
+    mission.generation_task = asyncio.create_task(generation.generer_pour_question(question.strip()))
     MISSIONS[mid] = mission
     await BUS.publier({"type": "mission", "mission": mid,
                        "question": mission.question,
@@ -784,6 +823,16 @@ async def etat_mission(mid: int) -> JSONResponse:
 
 @app.on_event("shutdown")
 async def arret() -> None:
+    taches = list(TACHES.values())
+    for mission in MISSIONS.values():
+        tache = getattr(mission, "generation_task", None)
+        if tache is not None:
+            taches.append(tache)
+    for tache in taches:
+        tache.cancel()
+    if taches:
+        with contextlib.suppress(Exception):
+            await asyncio.gather(*taches, return_exceptions=True)
     if fleet.FLOTTE.client and not fleet.FLOTTE.client.is_closed:
         with contextlib.suppress(Exception):
             await fleet.FLOTTE.client.aclose()

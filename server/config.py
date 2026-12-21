@@ -153,7 +153,8 @@ Documents :
 
 {charte}
 
-Produis exactement 13 répliques courtes et alternées :
+Produis exactement 13 répliques courtes et alternées, structurées comme une émission de type NotebookLM :
+chaque réplique doit avoir un titre de chapitre court, un emoji dédié, le texte à dire et les sources utilisée(s).
 1. voix femme : résumé de la question ;
 2. voix homme : implications et genèse du sujet ;
 3. voix femme : première solution ;
@@ -169,7 +170,7 @@ Produis exactement 13 répliques courtes et alternées :
 13. voix femme : question importante à poser à l'IA.
 
 Réponds UNIQUEMENT en JSON brut :
-{{"repliques": [{{"voix": "F", "texte": "…"}}, {{"voix": "H", "texte": "…"}}]}}""",
+{{"repliques": [{{"titre": "Ouverture", "emoji": "🎙️", "sources": ["URL source"], "voix": "F", "texte": "…"}}, {{"titre": "Contexte", "emoji": "🧭", "sources": [], "voix": "H", "texte": "…"}}]}}""",
 
     "donnees": """Extrais du sujet « {question} » uniquement des données chiffrées réellement présentes dans les documents.
 Documents :
@@ -256,9 +257,15 @@ WORKFLOWS_DEFAUT = [
     },
     {
         "id": "redaction_multi_agents", "nom": "Rédaction multi-agents",
-        "description": "Production puis contrôle qualité et synthèse finale.",
-        "mode": "sequential", "usage": ["article", "reecriture"],
-        "etapes": [{"agent": "analyste"}, {"agent": "redacteur"}, {"agent": "verificateur"}, {"agent": "editeur"}],
+        "description": "Production, contrôle qualité et contraste en parallèle, puis synthèse finale.",
+        "mode": "dag", "usage": ["article", "reecriture"],
+        "etapes": [
+            {"id": "analyse", "agent": "analyste"},
+            {"id": "redaction", "agent": "redacteur", "depends_on": ["analyse"]},
+            {"id": "verification", "agent": "verificateur", "depends_on": ["redaction"]},
+            {"id": "contraste", "agent": "analyste", "depends_on": ["redaction"]},
+            {"id": "synthese", "agent": "editeur", "depends_on": ["verification", "contraste"]},
+        ],
     },
     {
         "id": "controle_qualite", "nom": "Contrôle qualité croisé",
@@ -328,6 +335,8 @@ def valider_agents(items) -> list[dict]:
             "prompt": str(item.get("prompt") or PROMPTS_DEFAUT["agent"])[:5000],
             "actif": bool(item.get("actif", True)),
             "personnalise": bool(item.get("personnalise", False)),
+            "timeout": max(1, min(600, int(item.get("timeout", 90)))),
+            "retries": max(0, min(5, int(item.get("retries", 1)))),
         })
     return resultat
 
@@ -349,15 +358,24 @@ def valider_workflows(items) -> list[dict]:
         if not isinstance(etapes, list):
             etapes = []
         nettoyes = []
-        for etape in etapes:
+        for etape_index, etape in enumerate(etapes):
             if isinstance(etape, str):
                 nettoyes.append({"agent": slug(etape)})
             elif isinstance(etape, dict) and etape.get("agent"):
-                nettoyes.append({"agent": slug(str(etape["agent"]))})
+                nettoye = {"agent": slug(str(etape["agent"]))}
+                if etape.get("id"):
+                    nettoye["id"] = slug(str(etape["id"]))
+                elif item.get("mode") == "dag":
+                    nettoye["id"] = f"etape-{etape_index + 1}"
+                if etape.get("depends_on"):
+                    nettoye["depends_on"] = [slug(str(dep)) for dep in etape["depends_on"]]
+                nettoyes.append(nettoye)
+        mode = item.get("mode") if item.get("mode") in {"sequential", "parallel", "dag"} else "sequential"
         resultat.append({
             "id": identifiant, "nom": nom,
             "description": nettoyer_texte(item.get("description") or nom, 500),
-            "mode": "parallel" if item.get("mode") == "parallel" else "sequential",
+            "mode": mode,
+            "timeout": max(1, min(3600, int(item.get("timeout", 300)))),
             "usage": normaliser_liste(item.get("usage") or ["question", "reecriture"]),
             "etapes": nettoyes, "personnalise": bool(item.get("personnalise", False)),
         })

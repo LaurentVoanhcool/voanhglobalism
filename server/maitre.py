@@ -106,6 +106,8 @@ def _emission_secours(mission: "Mission") -> list[dict]:
 def manifest_de(mission: "Mission") -> list[dict]:
     repliques = mission.emission or _emission_secours(mission)
     couverture = _image(mission, "image_01")
+    emojis = ["🎙️", "🧭", "💡", "🛠️", "🌍", "⚙️", "🎨", "📚", "🧠", "⚖️", "✅", "🔎", "❓"]
+    sources_valides = {d.get("url") for d in mission.docs if d.get("url")}
     film = []
     for index, réplique in enumerate(repliques[:MAX_SCENES]):
         voix = réplique.get("voix", "F" if index % 2 == 0 else "H")
@@ -114,6 +116,10 @@ def manifest_de(mission: "Mission") -> list[dict]:
             "voix": voix,
             "role": "émission",
             "texte": réplique.get("texte", ""),
+            "titre": réplique.get("titre") or f"Chapitre {index + 1}",
+            "emoji": réplique.get("emoji") or emojis[index % len(emojis)],
+            "sources": [u for u in (réplique.get("sources") if isinstance(réplique.get("sources"), list) else [])
+                        if u in sources_valides],
             "image": couverture if index == 0 else (_image(mission, f"image_{(index % 10) + 1:02d}")),
             "decor": _decor(mission, f"{mission.question} {réplique.get('texte', '')}", index),
         })
@@ -484,7 +490,20 @@ class Maitre:
             data, _ = await self._llm(mission, prompt, 2200, 0.4)
             repliques = data.get("repliques", []) if isinstance(data, dict) else []
             if len(repliques) == 13 and all(isinstance(r, dict) and r.get("texte") for r in repliques):
-                mission.emission = [{"voix": "F" if index % 2 == 0 else "H", "texte": str(r["texte"])[:700]} for index, r in enumerate(repliques)]
+                sources_valides = {d.get("url") for d in mission.docs if d.get("url")}
+                emojis = ["🎙️", "🧭", "💡", "🛠️", "🌍", "⚙️", "🎨", "📚", "🧠", "⚖️", "✅", "🔎", "❓"]
+                mission.emission = []
+                for index, r in enumerate(repliques):
+                    voix = str(r.get("voix") or ("F" if index % 2 == 0 else "H")).upper()
+                    sources_brutes = r.get("sources") if isinstance(r.get("sources"), list) else []
+                    sources = [str(u) for u in sources_brutes if str(u) in sources_valides]
+                    mission.emission.append({
+                        "voix": voix if voix in {"F", "H"} else ("F" if index % 2 == 0 else "H"),
+                        "texte": str(r["texte"])[:700],
+                        "titre": str(r.get("titre") or f"Chapitre {index + 1}")[:100],
+                        "emoji": str(r.get("emoji") or emojis[index])[:8],
+                        "sources": sources[:4],
+                    })
         except Exception:
             mission.emission = []
         if not mission.emission:
@@ -535,8 +554,28 @@ class Maitre:
 
     async def _enrichir_avec_agents_question(self, mission: Mission) -> None:
         generation_question = mission.generation_question
+        tache_generation = getattr(mission, "generation_task", None)
+        if not generation_question and tache_generation is not None:
+            try:
+                generation_question = await asyncio.wait_for(tache_generation, timeout=75)
+                mission.generation_question = generation_question
+            except asyncio.CancelledError:
+                generation_question = {"agents": [], "workflow": None,
+                                       "erreur": "Génération des agents annulée."}
+                mission.generation_question = generation_question
+            except Exception as exc:
+                generation_question = {"agents": [], "workflow": None, "erreur": str(exc)[:300]}
+                mission.generation_question = generation_question
         if not generation_question:
             return
+        if generation_question.get("workflow") and "Agents spécialisés créés pour cette question" not in mission.memoire_contexte:
+            resume = {
+                "agents": [{"nom": agent.get("nom"), "role": agent.get("role")}
+                           for agent in generation_question.get("agents", [])],
+                "workflow": generation_question["workflow"].get("nom"),
+                "explication": generation_question.get("explication", ""),
+            }
+            mission.memoire_contexte += "\nAgents spécialisés créés pour cette question :\n" + json.dumps(resume, ensure_ascii=False)
         if generation_question.get("erreur") or not generation_question.get("workflow"):
             await self._publier(mission, {
                 "type": "generation_question", "erreur": generation_question.get("erreur", ""),

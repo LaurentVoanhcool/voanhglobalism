@@ -15,7 +15,7 @@ Le script :
 3. compare cette date à `.star-ia-commit-date`, enregistré après la dernière installation ;
 4. ne télécharge le code que si une mise à jour est disponible, sauf si le contrôle distant est impossible ;
 5. conserve `.venv`, les clés, les médias et la configuration ;
-6. installe les dépendances Python uniquement si elles sont absentes ;
+6. compare l'empreinte de `requirements.txt` et ne réinstalle les dépendances que si elle change ou si un module manque ;
 7. installe ffmpeg si possible et ouvre **http://127.0.0.1:7891**.
 
 Le serveur reste lié à `127.0.0.1`. Les données locales sont stockées dans `PROFILE\STARTRECK`.
@@ -41,7 +41,8 @@ Les agents sont des **agents logiques exécutés par les modèles Agnes via la f
 Un workflow peut être :
 
 - **séquentiel** : chaque agent reçoit les résultats des agents précédents ;
-- **parallèle** : plusieurs agents analysent le même texte et leurs réponses sont regroupées.
+- **parallèle** : plusieurs agents analysent le même texte et leurs réponses sont regroupées ;
+- **DAG** : chaque étape peut avoir un `id` et des `depends_on` ; les branches prêtes sont exécutées en parallèle, avec timeouts, retries et annulation stricte.
 
 Workflows fournis par défaut :
 
@@ -53,7 +54,9 @@ Dans l'écran de question, choisir un **agent seul** ou un workflow et cliquer s
 
 Dans le bloc de réécriture, **Réécrire avec ce workflow** exécute le workflow sur l'ancien article et injecte son apport dans les consignes de réécriture.
 
-Pour chaque nouvelle question, l'IA crée aussi des agents spécialistes temporaires et un workflow dédié. Leur nom et leur rôle sont affichés dans **Le fil de l'IA**. La mission conserve toujours la recherche web multi-sources et la relecture qualité avant la livraison.
+Pour chaque nouvelle question, l'IA crée aussi des agents spécialistes temporaires et un workflow dédié. Leur nom et leur rôle sont affichés dans **Le fil de l'IA**. La génération ne bloque plus l'ouverture de la mission ; le workflow dédié est attendu avant l'enrichissement, avec un délai maximal et un repli explicite. La mission conserve toujours la recherche web multi-sources et la relecture qualité avant la livraison.
+
+La flotte Agnes accepte les formats historiques `sk-…` et `label|rpm|sk-…`, ainsi que `label|rpm|parallel|sk-…` ou un JSON avec `modeles`, `image_modele` et `image_rpm` par clé. Le bouton **Découvrir les modèles** interrogue `/models` ; les modèles de code et les modèles image sont ensuite utilisés par la flotte. Le fichier de clés local est enregistré avec des permissions restrictives.
 
 ## Administration
 
@@ -82,13 +85,17 @@ La base STAR-IA utilise désormais `medias_universel.db` et `medias_seed_univers
 
 ## Annuaire RSS
 
-`server/annuaire.py` recherche des sites via DuckDuckGo avec des requêtes ouvertes sur les flux RSS, détecte les liens RSS/Atom dans les pages, valide le XML et les range par catégorie et sujet. Les flux découverts rejoignent aussi le registre utilisé pour la recherche documentaire.
+`server/annuaire.py` recherche des sites via DuckDuckGo avec des requêtes ouvertes sur les flux RSS, détecte les liens RSS/Atom dans les pages, valide le XML et les range par catégorie et sujet. Les requêtes sont dédupliquées, mises en cache courtes et limitées par domaine ; le bouton de test force une actualisation. Les flux découverts rejoignent aussi le registre utilisé pour la recherche documentaire.
 
 L'écran **Annuaire RSS** permet de filtrer, découvrir, tester et ajouter manuellement un site/flux. Le formulaire **Ajouter manuellement une connaissance** permet d'enregistrer un article par URL ou avec un texte fourni.
 
+## Portail expérimental multi-fichiers
+
+Le bouton **PORTAL EXPÉRIMENTAL** demande à Agnes de générer un portail autonome (HTML/CSS/JavaScript, Python ou JSON selon la demande). Les chemins sont validés pour empêcher toute sortie du dossier, les fichiers sont limités en nombre et en taille, puis les syntaxes Python, JSON, JavaScript et HTML sont contrôlées localement. L'aperçu est servi sous `/portails/...` par le serveur `127.0.0.1`, jamais sur une interface publique. Si Agnes est indisponible, un portail de secours multi-fichiers est créé et l'avertissement est affiché.
+
 ## Animation et export
 
-Le bouton **ANIMER L'ÉMISSION** ouvre le lecteur. L'émission comporte treize répliques adaptées à la configuration. Le lecteur propose le portrait TikTok 9:16 et le paysage 16:9 ; l'export MP4 utilise ffmpeg.
+Le bouton **ANIMER L'ÉMISSION** ouvre le lecteur. L'émission comporte treize répliques structurées en chapitres avec titre, emoji, sources traçables et alternance des voix. Le lecteur et l'export utilisent des scènes SVG animées sémantiques, avec repli sur les décors existants. L'export MP4 utilise ffmpeg avec zoom Ken Burns ; il ajoute une narration locale avec espeak ou le filtre flite de ffmpeg lorsqu'ils sont disponibles, sinon il produit explicitement la version muette de secours.
 
 ## Architecture
 
@@ -98,14 +105,16 @@ server/
   main.py                    routes HTTP, SSE, configuration, missions et export
   config.py                  questionnaire libre, prompts, agents et workflows
   generation.py              génération IA des catalogues et des agents de question
-  annuaire.py                découverte, validation et classement des flux RSS
-  workflows.py               exécution séquentielle et parallèle des agents Agnes
+  coding.py                  portail expérimental multi-fichiers validé localement
+  annuaire.py                découverte, cache et classement des flux RSS
+  workflows.py               exécution séquentielle, parallèle et DAG des agents Agnes
   agents.py                  construction des prompts
   maitre.py                  orchestration des productions
   memoire.py                 compatibilité avec l'ancien stockage
   medias.py                  SQLite, flux RSS/Atom et connaissances
   medias_seed.json           registre des médias
-  fleet.py                   clés Agnes, quotas et images
+  fleet.py                   clés Agnes, modèles découverts, quotas et images
+  animation.py               scènes SVG animées et narration locale
   leecher.py                 recherche multi-sources
   scenes.py                  décors SVG animés
   rendu.py                   export MP4
@@ -140,6 +149,9 @@ web/
 | `POST /api/config/prompt` | modifier un prompt |
 | `POST /api/config/reset` | réinitialiser la configuration |
 | `POST /api/cles` | enregistrer les clés Agnes |
+| `POST /api/flotte/modeles` | actualiser les modèles et capacités image de chaque clé |
+| `POST /api/portail/generer` | générer et valider un portail multi-fichiers avec aperçu local |
+| `GET /api/mission/{id}/scene/{index}.svg` | scène SVG animée de l'émission |
 | `POST /api/brouillon/analyser` | obtenir des suggestions de prompt |
 | `POST /api/mission` | lancer une production, avec `workflow_id` optionnel |
 | `POST /api/mission/{id}/reecrire` | réécrire avec consignes et `workflow_id` optionnel |

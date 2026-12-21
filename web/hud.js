@@ -123,7 +123,9 @@ function afficherFlotte(cles) {
   state.clesArmees = Boolean(cles && cles.length);
   $("#flotte").innerHTML = (cles || []).map((cle) => `
     <div class="cle ${cle.quarantaine ? "malade" : ""}">
-      <strong>${esc(cle.label)}</strong><br>${esc(cle.rpm_utilise)}/${esc(cle.rpm)} rpm · ${esc(cle.en_vol)} en vol · ${esc(cle.appels)} appels
+      <strong>${esc(cle.label)}</strong><br>${esc(cle.rpm_utilise)}/${esc(cle.rpm)} rpm · ${esc(cle.parallel || 2)} parallèle · ${esc(cle.en_vol)} en vol · ${esc(cle.appels)} appels
+      ${cle.modeles?.length ? `<br><small>Modèles : ${esc(cle.modeles.slice(0, 3).join(", "))}</small>` : ""}
+      <br><small>Image : ${esc(cle.image_modele || "défaut")} · ${esc(cle.image_rpm || 6)} rpm</small>
     </div>`).join("") || '<p class="muted">Aucune clé active.</p>';
   if (state.clesArmees) {
     mode("CLÉS ENREGISTRÉES");
@@ -746,6 +748,47 @@ function utiliserResultatWorkflow() {
   $("#question").focus();
 }
 
+// ————— Portail expérimental et modèles —————
+async function genererPortail() {
+  const question = $("#question").value.trim();
+  if (!question) { $("#portail-resultat").textContent = "Décris d'abord ton portail."; return; }
+  const bouton = $("#portail");
+  bouton.disabled = true;
+  $("#portail-resultat").textContent = "L'IA assemble les fichiers du portail…";
+  try {
+    const response = await fetch("/api/portail/generer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Portail refusé");
+    const erreurs = (data.checks || []).filter((c) => !c.ok);
+    $("#portail-resultat").innerHTML = `<a href="${esc(data.preview)}" target="_blank" rel="noopener">Ouvrir l'aperçu local du portail</a><br>${esc(data.avertissement || "")}${erreurs.length ? ` <strong>${erreurs.length} contrôle(s) à revoir.</strong>` : ""}`;
+  } catch (error) {
+    $("#portail-resultat").textContent = error.message;
+  } finally {
+    bouton.disabled = false;
+  }
+}
+
+async function decouvrirModeles() {
+  const bouton = $("#modeles");
+  bouton.disabled = true;
+  $("#cles-etat").textContent = "Interrogation des modèles Agnes…";
+  try {
+    const response = await fetch("/api/flotte/modeles", { method: "POST" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Découverte impossible");
+    afficherFlotte(data.cles || []);
+    $("#cles-etat").textContent = "Modèles et capacités image actualisés.";
+  } catch (error) {
+    $("#cles-etat").textContent = error.message;
+    $("#cles-etat").className = "form-note error";
+  } finally {
+    bouton.disabled = false;
+  }
+}
+
 // ————— Mission —————
 async function lancer() {
   const question = $("#question").value.trim();
@@ -812,6 +855,14 @@ $("#enrichir-memoire").addEventListener("click", async () => {
 
 // ————— Lecteur / animation —————
 async function decorSvg(scene) {
+  if (state.missionLivrable && scene.titre) {
+    const key = `scene/${state.missionLivrable}/${state.sceneIdx}`;
+    if (!decors.has(key)) {
+      const response = await fetch(`/api/mission/${state.missionLivrable}/scene/${state.sceneIdx}.svg`);
+      decors.set(key, response.ok ? await response.text() : "");
+    }
+    if (decors.get(key)) return decors.get(key);
+  }
   const decor = scene.decor || { type: "abstrait", palette: "nuit" };
   const key = `${decor.type}/${decor.palette}`;
   if (!decors.has(key)) decors.set(key, await (await fetch(`/api/decor/${key}`)).text());
@@ -1216,6 +1267,7 @@ sources.onmessage = (event) => {
     case "workflow_agent_fin": log(`✔ Agent ${ev.agent} a terminé`); break;
     case "workflow_fin": log(`Workflow ${ev.nom || ev.workflow} terminé`, "sys"); break;
     case "workflow_erreur": log(`Workflow ${ev.agent || ev.workflow} : ${ev.texte}`, "err"); break;
+    case "portail_genere": log(`Portail ${ev.id} généré · ${ev.fichiers} fichiers`, "sys"); break;
     case "generation_question":
       log(`Agents créés pour la question : ${(ev.agents || []).join(", ") || "agents universels"} · Workflow : ${ev.workflow || "non généré"}`, "sys");
       if (ev.explication) log(ev.explication);
@@ -1249,6 +1301,8 @@ $("#utiliser-workflow").addEventListener("click", utiliserResultatWorkflow);
 $("#reset-config").addEventListener("click", resetConfig);
 $("#cfg-prenom").addEventListener("keydown", (event) => { if (event.key === "Enter") validerConfig(); });
 $("#go").addEventListener("click", lancer);
+$("#portail").addEventListener("click", genererPortail);
+$("#modeles").addEventListener("click", decouvrirModeles);
 $("#question").addEventListener("input", questionSaisie);
 $("#analyser-maintenant").addEventListener("click", analyserBrouillon);
 $("#voix").addEventListener("click", () => {
