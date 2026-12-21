@@ -21,6 +21,7 @@
     <button id="nav-connaissances" type="button">Connaissances <span id="kb-count" class="nav-count">0</span></button>
     <button id="nav-medias" type="button">Médias</button>
     <button id="nav-annuaire" type="button">Annuaire RSS</button>
+    <button id="nav-deconnexion" class="hidden" type="button">Quitter</button>
     <button id="theme" type="button" title="Changer de thème">🌙</button>
   </nav>
   <div id="mode" class="status"><i class="red-dot"></i><span>EN ATTENTE</span></div>
@@ -29,6 +30,27 @@
 
 <main id="app">
   <div id="chargement" class="chargement"><i class="red-dot large"></i><span id="loading-texte">Chargement…</span></div>
+
+  <section id="frame-auth" class="frame" aria-labelledby="auth-titre">
+    <div class="welcome compact">
+      <i class="red-dot large"></i>
+      <p class="eyebrow">ESCALE LOCALE · DONNÉES PRIVÉES</p>
+      <h1 id="auth-titre">Ton espace<br><em>STAR-IA</em></h1>
+      <p class="lead">Crée ton compte local ou connecte-toi avec ton pseudo et ton PIN à quatre chiffres.</p>
+    </div>
+    <div class="card form-card" style="width:min(560px,100%)">
+      <label for="auth-pseudo">Pseudo</label>
+      <input id="auth-pseudo" type="text" maxlength="40" autocomplete="username" placeholder="Ton pseudo">
+      <label for="auth-pin" style="margin-top:16px">Code PIN · 4 chiffres</label>
+      <input id="auth-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="••••">
+      <div class="question-actions" style="margin-top:18px">
+        <button id="auth-inscrire" class="primary" type="button">CRÉER MON COMPTE</button>
+        <button id="auth-connexion" class="secondary" type="button">SE CONNECTER</button>
+      </div>
+      <p id="auth-etat" class="form-note" aria-live="polite"></p>
+      <p class="form-note">Le PIN est haché localement. Chaque compte a sa propre configuration, archive et base de connaissances.</p>
+    </div>
+  </section>
 
   <section id="frame-cles" class="frame" aria-labelledby="titre-cles">
     <div class="welcome">
@@ -97,38 +119,33 @@
     <div class="question-heading">
       <p class="eyebrow">TON PROJET</p>
       <h1 id="titre-question">Quelle est votre question, <span id="prenom-affiche">ami</span> ?</h1>
-      <p class="lead" id="question-lead">Décris votre demande dans tous les domaines.</p>
+      <p class="lead" id="question-lead">Décris ta demande. L'IA proposera ensuite les agents et workflows adaptés, sans exécution avant ton accord.</p>
     </div>
     <div class="question-layout">
       <div class="card form-card question-card">
         <label for="question">Ta question ou ton projet</label>
         <textarea id="question" rows="9" placeholder="Écris ta demande exacte… plus tu donnes de contexte, plus la réponse sera précise."></textarea>
         <div class="question-actions">
-          <button id="go" class="primary" type="button">CRÉER MON CONTENU</button>
-          <button id="portail" class="secondary" type="button">PORTAL EXPÉRIMENTAL</button>
+          <button id="go-article" class="primary" type="button">RÉPONDRE PAR ARTICLE</button>
+          <button id="go-code" class="secondary" type="button">JE VEUX UN CODE SOURCE</button>
           <span id="compteur-texte">0 caractère</span>
         </div>
-        <div id="portail-resultat" class="form-note" aria-live="polite"></div>
-        <p class="form-note">Teste un agent ou un workflow avant de valider ta question.</p>
+        <p class="form-note">Les suggestions interactives t'aident à structurer la demande. Aucun agent ne travaille pendant la saisie.</p>
       </div>
       <div class="question-side">
         <div class="card analyse-card">
           <div class="analyse-title"><span id="analyse-titre">SUGGESTIONS DE PROMPT</span><button id="analyser-maintenant" type="button" title="Lancer l'analyse">↻</button></div>
           <div id="analyse" class="analyse-lines"><p class="muted">Commence à écrire : l'IA analysera ta demande.</p></div>
         </div>
-        <div class="card workflow-card">
-          <div class="analyse-title"><span id="agents-titre">AGENTS & WORKFLOWS AGNES</span></div>
-          <p id="agents-disponibles" class="muted"></p>
-          <label for="agent-question">Agent seul</label>
-          <select id="agent-question"></select>
-          <button id="tester-agent" class="secondary workflow-agent-button" type="button">TESTER CET AGENT</button>
-          <label for="workflow-question">Workflow à tester</label>
-          <select id="workflow-question"></select>
-          <div class="workflow-actions">
-            <button id="tester-workflow" class="secondary" type="button">TESTER SUR MA QUESTION</button>
-            <button id="utiliser-workflow" class="secondary hidden" type="button">UTILISER LE RÉSULTAT</button>
-          </div>
-          <div id="workflow-resultat" class="workflow-resultat" aria-live="polite"></div>
+        <div id="proposition-card" class="card workflow-card hidden">
+          <div class="analyse-title"><span>PROPOSITION AUTOMATIQUE</span></div>
+          <p id="proposition-source" class="muted"></p>
+          <h3>Agents spécialisés</h3>
+          <div id="proposition-agents"></div>
+          <h3>Workflows</h3>
+          <div id="proposition-workflows"></div>
+          <button id="lancer-selection" class="primary" type="button">LANCER AVEC CETTE SÉLECTION</button>
+          <p id="proposition-etat" class="form-note" aria-live="polite"></p>
         </div>
       </div>
     </div>
@@ -150,6 +167,7 @@
       </aside>
       <article class="card article-card">
         <div id="livrable" class="livrable"><p class="muted">Le contenu apparaîtra ici, entièrement mis en page.</p></div>
+        <div id="code-resultat" class="hidden"></div>
         <div id="charts" class="charts"></div>
         <p id="data-note" class="data-note"></p>
         <div id="actions-livrable" class="actions-livrable hidden">

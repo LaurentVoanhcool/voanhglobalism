@@ -93,7 +93,7 @@ def _filtres(sc: dict, index: int, dims: tuple[int, int],
     W, H = dims
     role = sc.get("role", "")
     duree = _duree(sc.get("texte", ""), role)
-    avec_image = bool(sc.get("image")) and (fleet.MEDIA / sc["image"]).exists()
+    avec_image = bool(sc.get("image")) and (fleet.media_courant() / sc["image"]).exists()
     etapes: list[str] = []
     if avec_image:
         etapes.append(f"scale={W}:{H}:force_original_aspect_ratio=increase")
@@ -134,7 +134,7 @@ async def exporter(manifest: list[dict], mission_id: int, format_: str,
                            "l'installe automatiquement) ou installe-le "
                            "depuis https://www.gyan.dev/ffmpeg/builds/")
     W, H = FORMATS.get(format_, FORMATS["portrait"])
-    dossier = fleet.MEDIA / f"mission_{mission_id}"
+    dossier = fleet.media_courant() / f"mission_{mission_id}"
     travail = dossier / "_rendu"
     travail.mkdir(parents=True, exist_ok=True)
     police = trouver_police()
@@ -157,10 +157,10 @@ async def exporter(manifest: list[dict], mission_id: int, format_: str,
             svg_png = travail / f"scene_{i:03d}.png"
             svg_utilise = animation.image_scene(sc, svg_png, W, H) is not None
             sc_rendu = dict(sc)
-            img = fleet.MEDIA / sc["image"] if sc.get("image") else None
+            img = fleet.media_courant() / sc["image"] if sc.get("image") else None
             if svg_utilise:
                 img = svg_png
-                sc_rendu["image"] = str(img.relative_to(fleet.MEDIA))
+                sc_rendu["image"] = str(img.relative_to(fleet.media_courant()))
             filtres, duree = _filtres(sc_rendu, i, (W, H), police,
                                       None if svg_utilise else fichier_txt)
             segment = travail / f"seg_{i:03d}.mp4"

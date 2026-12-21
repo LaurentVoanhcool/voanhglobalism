@@ -19,6 +19,20 @@ import httpx
 DOSSIER = Path.home() / "STARTRECK"
 DB_PATH = Path(os.environ.get("STAR_IA_MEDIAS_DB", str(DOSSIER / "medias_universel.db")))
 LEGACY_DB_PATH = DOSSIER / "medias.db"
+
+
+def _db_path() -> Path:
+    from . import auth
+    dossier = auth.dossier_utilisateur_courant()
+    return dossier / "medias_universel.db" if dossier else DB_PATH
+
+
+def _legacy_db_path() -> Path:
+    from . import auth
+    dossier = auth.dossier_utilisateur_courant()
+    return dossier / "medias.db" if dossier else LEGACY_DB_PATH
+
+
 SEED = Path(__file__).with_name("medias_seed.json")
 SEED_UNIVERSEL = Path(__file__).with_name("medias_seed_universel.json")
 USER_AGENT = "STAR-IA/1.0 - lecture publique des flux RSS"
@@ -67,14 +81,17 @@ def _maintenant() -> str:
 
 
 def _connexion() -> sqlite3.Connection:
-    connexion = sqlite3.connect(DB_PATH)
+    chemin = _db_path()
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    connexion = sqlite3.connect(chemin)
     connexion.row_factory = sqlite3.Row
     return connexion
 
 
 def initialiser() -> None:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    seed = SEED_UNIVERSEL if DB_PATH.name == "medias_universel.db" and SEED_UNIVERSEL.exists() else SEED
+    chemin = _db_path()
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    seed = SEED_UNIVERSEL if chemin.name == "medias_universel.db" and SEED_UNIVERSEL.exists() else SEED
     seeds = json.loads(seed.read_text(encoding="utf-8"))
     with _connexion() as connexion:
         connexion.executescript(SCHEMA)
@@ -409,7 +426,8 @@ def stats() -> dict:
 
 def legacy_disponible() -> bool:
     try:
-        return LEGACY_DB_PATH.exists() and LEGACY_DB_PATH.resolve() != DB_PATH.resolve()
+        legacy = _legacy_db_path()
+        return legacy.exists() and legacy.resolve() != _db_path().resolve()
     except OSError:
         return False
 
@@ -421,7 +439,7 @@ def importer_legacy() -> dict:
     with _connexion() as connexion:
         avant_medias = connexion.execute("SELECT COUNT(*) FROM medias").fetchone()[0]
         avant_connaissances = connexion.execute("SELECT COUNT(*) FROM connaissances").fetchone()[0]
-        connexion.execute("ATTACH DATABASE ? AS legacy", (str(LEGACY_DB_PATH),))
+        connexion.execute("ATTACH DATABASE ? AS legacy", (str(_legacy_db_path()),))
         connexion.execute(
             """INSERT OR IGNORE INTO medias
             (id, nom, pays, langue, site, flux, fiabilite, priorite, description,

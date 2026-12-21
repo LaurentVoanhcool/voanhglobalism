@@ -60,8 +60,8 @@ def image_scene(scene: dict, destination: Path, largeur: int = 1080, hauteur: in
         reference_image = scene.get("image")
         if reference_image:
             from . import fleet
-            source_image = fleet.MEDIA / str(reference_image)
-            if source_image.exists() and fleet.MEDIA.resolve() in source_image.resolve().parents:
+            source_image = fleet.media_courant() / str(reference_image)
+            if source_image.exists() and fleet.media_courant().resolve() in source_image.resolve().parents:
                 mime = mimetypes.guess_type(source_image.name)[0] or "image/png"
                 encode = base64.b64encode(source_image.read_bytes()).decode("ascii")
                 fond_image = (f'<image href="data:{mime};base64,{encode}" x="0" y="0" '

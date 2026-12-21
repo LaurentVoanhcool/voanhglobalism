@@ -5,6 +5,10 @@ const state = {
   prenom: "",
   prenomSauve: "",
   config: null,
+  auth: { connecte: false, besoin_compte: true },
+  proposition: null,
+  typeDemande: "article",
+  generationIAEnAttente: false,
   clesArmees: false,
   mission: null,
   missionLivrable: null,
@@ -115,6 +119,8 @@ function reinitialiserMission() {
   $("#export-etat").textContent = "";
   $("#reecriture-consignes").value = "";
   $("#observation").value = "";
+  $("#code-resultat").classList.add("hidden");
+  $("#proposition-card").classList.add("hidden");
   $("#memoire-etat").textContent = "";
   pauseScene();
 }
@@ -207,6 +213,11 @@ function pousserChart(chart) {
 }
 
 function afficherArticle(mission) {
+  if (mission.portail) {
+    afficherCode({ portail: mission.portail, mission: mission.id });
+    return;
+  }
+  $("#code-resultat").classList.add("hidden");
   $("#livrable").innerHTML = rendreMarkdown(mission.article || "");
   $("#charts").innerHTML = "";
   (mission.charts || []).forEach(pousserChart);
@@ -326,10 +337,10 @@ function appliquerConfig(config) {
   state.prenom = config.prenom || "";
   if (config.phrases) {
     if (config.phrases.loading_texte) $("#loading-texte").textContent = config.phrases.loading_texte;
-    if (config.phrases.bouton_article) $("#go").textContent = config.phrases.bouton_article;
+    if (config.phrases.bouton_article && $("#go-article")) $("#go-article").textContent = config.phrases.bouton_article;
     if (config.phrases.analyse_titre) $("#analyse-titre").textContent = config.phrases.analyse_titre;
     if (config.phrases.memoire_titre) $("#memoire-summary").textContent = config.phrases.memoire_titre;
-    if (config.phrases.agents_titre) $("#agents-titre").textContent = config.phrases.agents_titre;
+    if (config.phrases.agents_titre && $("#agents-titre")) $("#agents-titre").textContent = config.phrases.agents_titre;
   }
   $("#brand-subtitle").textContent = config.nom_assistant || "votre assistant configurable";
   const flag = $("#brand-flag");
@@ -364,6 +375,7 @@ async function validerConfig() {
     appliquerConfig(data.config);
     peuplerWorkflows(data.workflows || data.config.workflows || []);
     const generation = data.generation_ia || {};
+    state.generationIAEnAttente = generation.statut === "cles_requises";
     let message = "Questionnaire et agents enregistrés !";
     let classe = "form-note success";
     if (generation.statut === "ok") {
@@ -583,7 +595,21 @@ async function armer() {
     if (!response.ok) throw new Error(data.erreur || "Clés refusées");
     $("#cles").value = "";
     afficherFlotte(data.stats);
-    $("#cles-etat").textContent = `${data.cles} clé(s) enregistrée(s) localement.`;
+    if (state.generationIAEnAttente && state.config?.config_complete) {
+      state.generationIAEnAttente = false;
+      const generationResponse = await fetch("/api/config/questionnaire", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reponses: reponsesQuestionnaire(), generer: true }),
+      });
+      const generationData = await generationResponse.json();
+      if (generationResponse.ok) {
+        state.config = generationData.config;
+        appliquerConfig(state.config);
+        $("#cles-etat").textContent = "Clés enregistrées et presets IA générés pour ton environnement.";
+      }
+    } else {
+      $("#cles-etat").textContent = `${data.cles} clé(s) enregistrée(s) localement.`;
+    }
     $("#cles-etat").className = "form-note success";
     await delai(450);
     frame(state.config?.config_complete ? "frame-question" : "frame-config");
@@ -657,7 +683,9 @@ function peuplerWorkflows(workflows) {
     agentSelect.innerHTML = agents.map((agent) => `<option value="${esc(agent.id)}">${esc(agent.nom)}</option>`).join("") || '<option value="">Aucun agent</option>';
     if (valeur && agents.some((agent) => agent.id === valeur)) agentSelect.value = valeur;
   }
-  $("#agents-disponibles").textContent = agents.length ? `Agents actifs : ${agents.map((agent) => agent.nom).join(", ")}` : "Agents universels disponibles.";
+  if ($("#agents-disponibles")) {
+    $("#agents-disponibles").textContent = agents.length ? `Agents actifs : ${agents.map((agent) => agent.nom).join(", ")}` : "Agents universels disponibles.";
+  }
 }
 
 async function chargerWorkflows() {
@@ -748,29 +776,86 @@ function utiliserResultatWorkflow() {
   $("#question").focus();
 }
 
-// ————— Portail expérimental et modèles —————
-async function genererPortail() {
-  const question = $("#question").value.trim();
-  if (!question) { $("#portail-resultat").textContent = "Décris d'abord ton portail."; return; }
-  const bouton = $("#portail");
+// ————— Authentification locale —————
+function adapterAuth(etat) {
+  state.auth = etat || { connecte: false, besoin_compte: true };
+  $(".nav-options").classList.add("hidden");
+  const premier = Boolean(etat?.besoin_compte);
+  $("#auth-inscrire").classList.remove("hidden");
+  $("#auth-connexion").classList.toggle("hidden", premier);
+  $("#auth-titre").innerHTML = premier ? "Crée ton espace<br><em>local</em>" : "Bon retour<br><em>parmi nous</em>";
+  $("#auth-etat").textContent = premier ? "Choisis un pseudo et un PIN de 4 chiffres pour commencer." : "Connecte-toi avec ton pseudo et ton PIN.";
+}
+
+async function chargerApresConnexion() {
+  const [flotte, configuration] = await Promise.all([
+    fetch("/api/flotte").then((r) => r.json()),
+    fetch("/api/config").then((r) => r.json()),
+  ]);
+  state.config = configuration;
+  state.auth.connecte = true;
+  connecterEvenements();
+  $(".nav-options").classList.remove("hidden");
+  $("#nav-deconnexion").classList.remove("hidden");
+  appliquerConfig(configuration);
+  chargerWorkflows();
+  if (flotte.armee) afficherFlotte(flotte.cles);
+  rafraichirHistorique();
+  rafraichirStats();
+  if (!configuration.config_complete) frame("frame-config");
+  else if (!flotte.armee) { mode("CLÉS REQUISES"); frame("frame-cles"); }
+  else frame("frame-question");
+}
+
+async function authentifier(inscription) {
+  const pseudo = $("#auth-pseudo").value.trim();
+  const pin = $("#auth-pin").value.trim();
+  if (pseudo.length < 2 || !/^\d{4}$/.test(pin)) {
+    $("#auth-etat").textContent = "Entre un pseudo et un PIN contenant exactement 4 chiffres.";
+    $("#auth-etat").className = "form-note error";
+    return;
+  }
+  const bouton = inscription ? $("#auth-inscrire") : $("#auth-connexion");
   bouton.disabled = true;
-  $("#portail-resultat").textContent = "L'IA assemble les fichiers du portail…";
   try {
-    const response = await fetch("/api/portail/generer", {
+    const response = await fetch(inscription ? "/api/auth/inscrire" : "/api/auth/connexion", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ pseudo, pin }),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.erreur || "Portail refusé");
-    const erreurs = (data.checks || []).filter((c) => !c.ok);
-    $("#portail-resultat").innerHTML = `<a href="${esc(data.preview)}" target="_blank" rel="noopener">Ouvrir l'aperçu local du portail</a><br>${esc(data.avertissement || "")}${erreurs.length ? ` <strong>${erreurs.length} contrôle(s) à revoir.</strong>` : ""}`;
+    if (!response.ok) throw new Error(data.erreur || "Authentification refusée");
+    $("#auth-pin").value = "";
+    await chargerApresConnexion();
   } catch (error) {
-    $("#portail-resultat").textContent = error.message;
+    $("#auth-etat").textContent = error.message;
+    $("#auth-etat").className = "form-note error";
   } finally {
     bouton.disabled = false;
   }
 }
 
+async function deconnecter() {
+  await fetch("/api/auth/deconnexion", { method: "POST" });
+  window.location.reload();
+}
+
+async function initialiserAuth() {
+  try {
+    const etat = await (await fetch("/api/auth/etat")).json();
+    if (!etat.connecte) {
+      adapterAuth(etat);
+      frame("frame-auth");
+      return;
+    }
+    await chargerApresConnexion();
+  } catch (_) {
+    mode("SERVEUR LOCAL");
+    $(".nav-options").classList.add("hidden");
+    frame("frame-auth");
+  }
+}
+
+// ————— Modèles Agnes —————
 async function decouvrirModeles() {
   const bouton = $("#modeles");
   bouton.disabled = true;
@@ -789,36 +874,103 @@ async function decouvrirModeles() {
   }
 }
 
-// ————— Mission —————
-async function lancer() {
+// ————— Proposition et mission —————
+function rendreProposition(proposition) {
+  state.proposition = proposition;
+  $("#proposition-card").classList.remove("hidden");
+  $("#proposition-source").textContent = `${proposition.source === "ia" ? "Proposition créée par l'IA" : "Catalogue de ta base locale"} · ${proposition.explication || ""}`;
+  $("#proposition-agents").innerHTML = (proposition.agents || []).map((agent, index) => `
+    <label class="suggestion-item"><input type="checkbox" data-agent="${index}" ${agent.selectionne ? "checked" : ''}>
+    <strong>${esc(agent.nom)}</strong> — ${esc(agent.role || agent.mission || "")}</label>`).join("");
+  $("#proposition-workflows").innerHTML = (proposition.workflows || []).map((workflow, index) => `
+    <label class="suggestion-item"><input type="checkbox" data-workflow="${index}" ${workflow.selectionne ? "checked" : ''}>
+    <strong>${esc(workflow.nom)}</strong> — ${esc(workflow.mode || "sequential")}</label>`).join("");
+  $("#proposition-etat").textContent = "Coche les agents et workflows à utiliser, puis lance le travail.";
+  $("#proposition-etat").className = "form-note";
+}
+
+async function demanderProposition(typeDemande) {
   const question = $("#question").value.trim();
-  if (!question) return;
+  if (!question) { $("#proposition-etat").textContent = "Écris d'abord ta question."; return; }
   if (!state.clesArmees) { frame("frame-cles"); return; }
-  if (!state.config?.config_complete) {
-    frame("frame-config");
+  if (!state.config?.config_complete) { frame("frame-config"); return; }
+  state.typeDemande = typeDemande;
+  state.proposition = null;
+  $("#proposition-agents").innerHTML = "";
+  $("#proposition-workflows").innerHTML = "";
+  const boutons = [$("#go-article"), $("#go-code")];
+  boutons.forEach((b) => { b.disabled = true; });
+  $("#proposition-card").classList.remove("hidden");
+  $("#proposition-etat").textContent = "L'IA analyse ta demande et prépare les agents/workflows…";
+  try {
+    const response = await fetch("/api/mission/propositions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, type_demande: typeDemande }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Proposition refusée");
+    rendreProposition(data.proposition);
+  } catch (error) {
+    $("#proposition-etat").textContent = error.message;
+    $("#proposition-etat").className = "form-note error";
+  } finally {
+    boutons.forEach((b) => { b.disabled = false; });
+  }
+}
+
+async function lancerSelection() {
+  if (!state.proposition) return;
+  const agents = [...document.querySelectorAll("#proposition-agents input[data-agent]:checked")]
+    .map((input) => state.proposition.agents[Number(input.dataset.agent)]).filter(Boolean);
+  const workflowsSelectionnes = [...document.querySelectorAll("#proposition-workflows input[data-workflow]:checked")]
+    .map((input) => state.proposition.workflows[Number(input.dataset.workflow)]).filter(Boolean);
+  if (!agents.length && !workflowsSelectionnes.length) {
+    $("#proposition-etat").textContent = "Coche au moins un agent ou un workflow.";
+    $("#proposition-etat").className = "form-note error";
     return;
   }
+  const question = state.proposition.question || $("#question").value.trim();
   clearTimeout(state.analyseTimer);
   arreterParole();
   reinitialiserMission();
   frame("frame-mission");
-  log(`Mission pour ${state.prenom || "ami"} : ${question}`, "sys");
-  $("#go").disabled = true;
+  log(`Mission ${state.typeDemande} pour ${state.prenom || "ami"} : ${question}`, "sys");
+  $("#lancer-selection").disabled = true;
   try {
     const response = await fetch("/api/mission", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, prenom: state.prenom }),
+      body: JSON.stringify({
+        question, prenom: state.prenom, type_demande: state.typeDemande,
+        agents_selectionnees: agents, workflows_selectionnes: workflowsSelectionnes,
+      }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.erreur || "Mission refusée");
     state.mission = data.mission;
+    state.typeDemande = data.type_demande || state.typeDemande;
     $("#mission-status span").textContent = "EN COURS";
   } catch (error) {
     log(error.message, "err");
     $("#mission-status span").textContent = "ERREUR";
   } finally {
-    $("#go").disabled = false;
+    $("#lancer-selection").disabled = false;
   }
+}
+
+function afficherCode(resultat) {
+  const portail = resultat.portail || {};
+  const erreurs = (portail.checks || []).filter((c) => !c.ok);
+  state.missionLivrable = resultat.mission || state.missionLivrable;
+  $("#code-resultat").innerHTML = `
+    <h2>Ton code source est prêt</h2>
+    <p>${esc(portail.avertissement || "Les fichiers ont été validés localement.")}</p>
+    <p><a class="primary" href="${esc(portail.preview || '#')}" target="_blank" rel="noopener">Ouvrir l'aperçu local</a></p>
+    <p><strong>${(portail.files || []).length} fichier(s)</strong> : ${esc((portail.files || []).join(", "))}</p>
+    ${erreurs.length ? `<p class="form-note error">${erreurs.length} contrôle(s) à revoir.</p>` : ""}`;
+  $("#code-resultat").classList.remove("hidden");
+  $("#actions-livrable").classList.add("hidden");
+  $("#mission-status span").textContent = "CODE LIVRÉ";
+  mode("CODE LIVRÉ");
 }
 
 async function reecrire(id, consignes, workflowId = "") {
@@ -1218,8 +1370,11 @@ $("#tester-medias").addEventListener("click", testerMedias);
 $("#theme").addEventListener("click", () => appliquerTheme(document.documentElement.dataset.theme === "nuit" ? "lumiere" : "nuit"));
 
 // ————— Événements SSE —————
-const sources = new EventSource("/api/events");
-sources.onmessage = (event) => {
+let sources = null;
+function connecterEvenements() {
+  if (sources) sources.close();
+  sources = new EventSource("/api/events");
+  sources.onmessage = (event) => {
   const ev = JSON.parse(event.data);
   switch (ev.type) {
     case "systeme":
@@ -1238,7 +1393,10 @@ sources.onmessage = (event) => {
       break;
     case "mission":
       state.mission = ev.mission;
+      if (ev.type_demande) state.typeDemande = ev.type_demande;
       log(`Mission n°${ev.mission} — ${ev.question}`, "sys"); break;
+    case "code_en_cours": log("Les agents sélectionnés préparent les fichiers du code…", "sys"); break;
+    case "code_livre": log(`★ Code terminé en ${ev.duree} s`, "sys"); afficherCode({ ...ev, mission: ev.mission }); rafraichirHistorique(); break;
     case "plan":
       $("#plan").innerHTML = (ev.plan.plan || []).map((part) => `<div class="etape"><span class="num">§${part.n}</span> ${esc(part.titre)} <em>— ${esc(part.agent)}</em></div>`).join("");
       break;
@@ -1279,7 +1437,8 @@ sources.onmessage = (event) => {
     case "legacy_importe": log(`Ancienne base : ${ev.medias || 0} média(s), ${ev.connaissances || 0} connaissance(s) importée(s)`, "sys"); rafraichirStats(); break;
     case "erreur": log(ev.texte, "err"); $("#mission-status span").textContent = "ERREUR"; break;
   }
-};
+  };
+}
 
 // ————— Événements —————
 $("#armer").addEventListener("click", armer);
@@ -1295,13 +1454,14 @@ $("#annuaire-list").addEventListener("click", (event) => {
   if (button) testerAnnuaire(button.dataset.testAnnuaire);
 });
 $("#modifier-questionnaire").addEventListener("click", modifierQuestionnaire);
-$("#tester-workflow").addEventListener("click", testerWorkflow);
-$("#tester-agent").addEventListener("click", testerAgent);
-$("#utiliser-workflow").addEventListener("click", utiliserResultatWorkflow);
 $("#reset-config").addEventListener("click", resetConfig);
 $("#cfg-prenom").addEventListener("keydown", (event) => { if (event.key === "Enter") validerConfig(); });
-$("#go").addEventListener("click", lancer);
-$("#portail").addEventListener("click", genererPortail);
+$("#go-article").addEventListener("click", () => demanderProposition("article"));
+$("#go-code").addEventListener("click", () => demanderProposition("code"));
+$("#lancer-selection").addEventListener("click", lancerSelection);
+$("#auth-inscrire").addEventListener("click", () => authentifier(true));
+$("#auth-connexion").addEventListener("click", () => authentifier(false));
+$("#nav-deconnexion").addEventListener("click", deconnecter);
 $("#modeles").addEventListener("click", decouvrirModeles);
 $("#question").addEventListener("input", questionSaisie);
 $("#analyser-maintenant").addEventListener("click", analyserBrouillon);
@@ -1315,25 +1475,5 @@ $("#voix").addEventListener("click", () => {
 let themeInitial = "nuit";
 try { themeInitial = localStorage.getItem("star-theme") || "nuit"; } catch (_) {}
 appliquerTheme(themeInitial);
-rafraichirStats();
 
-Promise.all([
-  fetch("/api/flotte").then((r) => r.json()),
-  fetch("/api/config").then((r) => r.json()),
-]).then(([flotte, config]) => {
-  state.config = config;
-  appliquerConfig(config);
-  chargerWorkflows();
-  if (flotte.armee) {
-    afficherFlotte(flotte.cles);
-    if (config.config_complete) {
-      frame("frame-question");
-    } else {
-      frame("frame-config");
-    }
-  } else {
-    mode("CLÉS REQUISES");
-    frame("frame-cles");
-  }
-  rafraichirHistorique();
-}).catch(() => { mode("SERVEUR LOCAL"); frame("frame-cles"); });
+initialiserAuth();

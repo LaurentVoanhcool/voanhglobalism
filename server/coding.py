@@ -1,6 +1,6 @@
 """Génération expérimentale de portails multi-fichiers, validés localement.
 
-Le résultat est un dossier autonome. L'aperçu est une route StaticFiles de
+Le résultat est un dossier autonome. L'aperçu est une route privée de
 l'application locale ; aucun serveur public n'est créé.
 """
 from __future__ import annotations
@@ -22,8 +22,9 @@ MAX_TAILLE = 120_000
 
 
 def _dossier_racine() -> Path:
+    from . import auth
     try:
-        dossier = Path.home() / "STARTRECK" / "portails"
+        dossier = (auth.dossier_utilisateur_courant() or (Path.home() / "STARTRECK")) / "portails"
         dossier.mkdir(parents=True, exist_ok=True)
         return dossier
     except Exception:
@@ -104,7 +105,7 @@ par l'IA puis validés syntaxiquement. Aucune installation distante n'est lancé
     ]
 
 
-async def generer(question: str) -> dict:
+async def generer(question: str, contexte_agents: str = "") -> dict:
     question = (question or "").strip()
     if not question:
         raise ValueError("Décris le portail à créer.")
@@ -121,6 +122,9 @@ Contraintes :
 - interface française soignée, responsive, accessible, sans dépendance externe obligatoire ;
 - ne mets aucun secret, aucune clé API et aucun appel vers un serveur public ;
 - si tu ajoutes du Python, utilise uniquement la bibliothèque standard.
+
+Apport des agents et workflows sélectionnés par l'utilisateur :
+{contexte_agents[:6000] if contexte_agents else "(aucun apport supplémentaire)"}
 """
         try:
             brut = await fleet.FLOTTE.call([{"role": "user", "content": prompt}], 7000, 0.35,
