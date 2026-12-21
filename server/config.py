@@ -10,6 +10,19 @@ from pathlib import Path
 DOSSIER = Path.home() / "STARTRECK"
 FICHIER = DOSSIER / "configuration.json"
 
+
+def _dossier_courant() -> Path:
+    from . import auth
+    return auth.dossier_utilisateur_courant() or DOSSIER
+
+
+def _fichier_courant() -> Path:
+    from . import auth
+    if auth.dossier_utilisateur_courant():
+        return _dossier_courant() / "configuration.json"
+    return FICHIER
+
+
 VALEURS_DEFAUT = ["clarté", "rigueur", "utilité", "respect", "indépendance"]
 
 PAYS_DEFAUT = {
@@ -402,7 +415,7 @@ def valeur_defaut() -> dict:
 
 def charger() -> dict:
     try:
-        data = json.loads(FICHIER.read_text(encoding="utf-8"))
+        data = json.loads(_fichier_courant().read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             return valeur_defaut()
         base = valeur_defaut()
@@ -427,8 +440,9 @@ def charger() -> dict:
 
 def sauver(data: dict) -> dict:
     data["mis_a_jour"] = date_utc()
-    DOSSIER.mkdir(parents=True, exist_ok=True)
-    FICHIER.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    dossier = _dossier_courant()
+    dossier.mkdir(parents=True, exist_ok=True)
+    _fichier_courant().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return data
 
 

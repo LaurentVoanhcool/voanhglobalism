@@ -13,6 +13,14 @@ from . import agents, config, fleet, leecher, medias, scenes, workflows
 
 ARCHIVE_DIR = Path.home() / "STARTRECK"
 ARCHIVE = ARCHIVE_DIR / "missions.json"
+
+
+def _archive_courante() -> Path:
+    from . import auth
+    dossier = auth.dossier_utilisateur_courant()
+    return dossier / "missions.json" if dossier else ARCHIVE
+
+
 MOTS_PAR_SCENE = 35
 MAX_SCENES = 48
 
@@ -164,12 +172,23 @@ async def classer_avec_ia(entries: list[dict]) -> list[dict]:
 
 
 class Mission:
-    def __init__(self, mid: int, question: str, consignes: str = "", ancien_article: str = "", prenom: str = "", apport_agents: str = "", generation_question: dict | None = None):
+    def __init__(self, mid: int, question: str, consignes: str = "", ancien_article: str = "", prenom: str = "", apport_agents: str = "", generation_question: dict | None = None, type_demande: str = "auto"):
         self.id = mid
         self.question = question
         self.prenom = config.nettoyer_texte(prenom, 40)
+        self.type_demande = type_demande if type_demande in {"auto", "article", "code"} else "auto"
         cfg = config.charger()
-        self.contrat = {"kind": "document", "type": cfg.get("format_prefere") or "article structuré", "formulation": ""}
+        defaut_document = {"kind": "document", "type": cfg.get("format_prefere") or "article structuré", "formulation": ""}
+        if self.type_demande == "code":
+            self.contrat = {"kind": "code", "type": "code source", "formulation": "demande explicite de code"}
+        elif self.type_demande == "article":
+            self.contrat = defaut_document
+        else:
+            detecte = contrat_de(question)
+            self.contrat = detecte if detecte.get("formulation") else defaut_document
+        if self.type_demande == "auto":
+            self.type_demande = "code" if self.contrat.get("kind") == "code" else "article"
+        self.portail: dict | None = None
         self.memoire = self._texte_memoire(consignes, ancien_article)
         self.apport_agents = apport_agents
         self.generation_question = generation_question or {}
@@ -206,7 +225,7 @@ class Mission:
 
 def charger_archive() -> list[dict]:
     try:
-        data = json.loads(ARCHIVE.read_text(encoding="utf-8"))
+        data = json.loads(_archive_courante().read_text(encoding="utf-8"))
         return data.get("missions", []) if isinstance(data, dict) else []
     except Exception:
         return []
@@ -214,8 +233,9 @@ def charger_archive() -> list[dict]:
 
 def sauver_archive(missions: list[dict]) -> None:
     try:
-        ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
-        ARCHIVE.write_text(json.dumps({"missions": missions[-100:]}, ensure_ascii=False, indent=1), encoding="utf-8")
+        dossier = _archive_courante().parent
+        dossier.mkdir(parents=True, exist_ok=True)
+        _archive_courante().write_text(json.dumps({"missions": missions[-100:]}, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception:
         pass
 
@@ -228,6 +248,8 @@ def archiver(mission: Mission) -> None:
         "prenom": mission.prenom,
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "statut": mission.statut,
+        "type_demande": mission.type_demande,
+        "portail": mission.portail,
         "titre": (mission.article.split("\n")[0].lstrip("# ").strip()[:120] if mission.article else ""),
         "article": mission.article,
         "images": mission.images,
@@ -396,7 +418,7 @@ class Maitre:
             return
         variables = config.variables_prompt()
         styles = config.get_styles_images()
-        dossier = fleet.MEDIA / f"mission_{mission.id}"
+        dossier = fleet.media_courant() / f"mission_{mission.id}"
         sections = mission.sections or [{"titre": mission.question}]
         taches = []
         for index in range(10):
@@ -566,48 +588,77 @@ class Maitre:
             except Exception as exc:
                 generation_question = {"agents": [], "workflow": None, "erreur": str(exc)[:300]}
                 mission.generation_question = generation_question
-        if not generation_question:
+        if not generation_question or generation_question.get("erreur"):
+            if generation_question.get("erreur"):
+                await self._publier(mission, {"type": "generation_question",
+                                              "erreur": generation_question.get("erreur", ""),
+                                              "agents": [], "workflow": "agents universels"})
             return
-        if generation_question.get("workflow") and "Agents spécialisés créés pour cette question" not in mission.memoire_contexte:
+        agents = generation_question.get("agents") or []
+        workflows_selectionnes = generation_question.get("workflows") or []
+        if generation_question.get("workflow") and not workflows_selectionnes:
+            workflows_selectionnes = [generation_question["workflow"]]
+        if not agents and not workflows_selectionnes:
+            return
+        noms_workflows = [w.get("nom", w.get("id", "")) for w in workflows_selectionnes]
+        if "Agents spécialisés créés pour cette question" not in mission.memoire_contexte:
             resume = {
-                "agents": [{"nom": agent.get("nom"), "role": agent.get("role")}
-                           for agent in generation_question.get("agents", [])],
-                "workflow": generation_question["workflow"].get("nom"),
+                "agents": [{"nom": a.get("nom"), "role": a.get("role")} for a in agents],
+                "workflows": noms_workflows,
                 "explication": generation_question.get("explication", ""),
             }
             mission.memoire_contexte += "\nAgents spécialisés créés pour cette question :\n" + json.dumps(resume, ensure_ascii=False)
-        if generation_question.get("erreur") or not generation_question.get("workflow"):
-            await self._publier(mission, {
-                "type": "generation_question", "erreur": generation_question.get("erreur", ""),
-                "agents": [], "workflow": "agents universels",
-            })
-            return
-        workflow = generation_question["workflow"]
         await self._publier(mission, {
             "type": "generation_question",
-            "agents": [agent.get("nom") for agent in generation_question.get("agents", [])],
-            "workflow": workflow.get("nom"), "explication": generation_question.get("explication", ""),
+            "agents": [a.get("nom") for a in agents], "workflows": noms_workflows,
+            "workflow": noms_workflows[0] if noms_workflows else "agents seuls",
+            "explication": generation_question.get("explication", ""),
         })
         documents = "\n".join(
             f"- {doc.get('titre', '')} ({doc.get('url', '')}) : {doc.get('texte', '')[:300]}"
             for doc in mission.docs[:8]
         ) or "(aucun document)"
+        texte_sources = f"{mission.question}\n\nSources web réunies :\n{documents}"
+        apports: list[str] = []
+        references = {
+            config.slug(str(etape.get("agent", "")))
+            for workflow in workflows_selectionnes for etape in workflow.get("etapes") or []
+            if isinstance(etape, dict)
+        }
         try:
-            resultat = await workflows.executer_workflow(
-                workflow["id"], f"{mission.question}\n\nSources web réunies :\n{documents}",
-                mode="question", agents_supplementaires=generation_question.get("agents", []),
-                workflow_supplementaire=workflow, bus=self.bus,
-            )
+            for workflow in workflows_selectionnes:
+                resultat = await workflows.executer_workflow(
+                    workflow["id"], texte_sources, mode="question",
+                    agents_supplementaires=agents, workflow_supplementaire=workflow, bus=self.bus,
+                )
+                apports.append(resultat.get("resultat", ""))
+                await self._publier(mission, {
+                    "type": "agents_question_resultat", "workflow": workflow.get("nom"),
+                    "texte": resultat.get("resultat", "")[:1200],
+                })
+            agents_additionnels = [
+                agent for agent in agents
+                if config.slug(str(agent.get("id", ""))) not in references
+                and config.slug(str(agent.get("nom", ""))) not in references
+            ]
+            if agents_additionnels:
+                resultats = await asyncio.gather(
+                    *(workflows.executer_agent(agent, texte_sources, mode="question")
+                      for agent in agents_additionnels), return_exceptions=True,
+                )
+                for agent, resultat in zip(agents_additionnels, resultats):
+                    if isinstance(resultat, Exception):
+                        raise resultat
+                    apports.append(resultat)
+                    await self._publier(mission, {
+                        "type": "agents_question_resultat", "workflow": agent.get("nom"),
+                        "texte": resultat[:1200],
+                    })
         except Exception as exc:
-            await self._publier(mission, {
-                "type": "generation_erreur", "texte": str(exc)[:300],
-            })
+            await self._publier(mission, {"type": "generation_erreur", "texte": str(exc)[:300]})
             return
-        mission.memoire_contexte += "\nApport des agents spécialisés de la question :\n" + resultat.get("resultat", "")
-        await self._publier(mission, {
-            "type": "agents_question_resultat", "workflow": workflow.get("nom"),
-            "texte": resultat.get("resultat", "")[:1200],
-        })
+        if apports:
+            mission.memoire_contexte += "\nApport des agents sélectionnés :\n" + "\n\n".join(apports)
 
     async def lancer(self, mission: Mission) -> None:
         try:

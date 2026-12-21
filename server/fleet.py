@@ -27,6 +27,14 @@ IMAGE_RPM_PAR_CLE = int(os.environ.get("STARTRECK_IMAGE_RPM", "6"))
 PARALLEL_PAR_CLE = int(os.environ.get("STARTRECK_PARALLEL", "2"))
 RPM_DEFAUT = int(os.environ.get("STARTRECK_RPM_DEFAUT", "30"))
 MEDIA = Path(__file__).resolve().parent.parent / "media"
+
+
+def media_courant() -> Path:
+    from . import auth
+    dossier = auth.dossier_utilisateur_courant()
+    return dossier / "media" if dossier else MEDIA
+
+
 CODE_DIR = Path(__file__).resolve().parent.parent
 
 NUDITY_BAN = ("STRICT RULE: absolutely no nudity, no nude figures, no "
@@ -118,15 +126,22 @@ class Flotte:
         self.cles: list[Cle] = []
         self.client: httpx.AsyncClient | None = None
         self.origine = ""
+        self.utilisateur_id: int | None = None
+        self.utilisateur_racine: str | None = None
 
     def charger(self) -> int:
+        from . import auth
+        utilisateur = auth.utilisateur_courant()
+        self.utilisateur_id = utilisateur["id"] if utilisateur else None
+        self.utilisateur_racine = str(auth.RACINE)
+        self.origine = ""
         entrees = []
         cru = os.environ.get("STARTRECK_API_KEYS", "")
         if cru:
             entrees = parser_cles(cru)
         if not entrees:
             entrees, self.origine = self._cles_fichier()
-        if not entrees:
+        if not entrees and not auth.dossier_utilisateur_courant():
             entrees = self._cles_bigone()
         self.cles = [cle for entree in entrees if (cle := _cle_depuis(entree))]
         return len(self.cles)
@@ -143,7 +158,8 @@ class Flotte:
 
     @staticmethod
     def _chemin_sauvegarde() -> Path:
-        dossier = Path.home() / "STARTRECK"
+        from . import auth
+        dossier = auth.dossier_utilisateur_courant() or (Path.home() / "STARTRECK")
         try:
             dossier.mkdir(parents=True, exist_ok=True)
             return dossier / "cles.json"
@@ -164,14 +180,18 @@ class Flotte:
             pass
 
     def chemins_cles(self) -> list[Path]:
+        from . import auth
         candidats = []
         env = os.environ.get("STARTRECK_KEYS_FILE", "")
         if env:
             candidats.append(Path(env))
-        candidats += [
-            self._chemin_sauvegarde(), CODE_DIR / "cles.json", Path.cwd() / "cles.json",
-            Path.cwd().parent / "cles.json", CODE_DIR.parent / "cles.json",
-        ]
+        if auth.dossier_utilisateur_courant():
+            candidats.append(self._chemin_sauvegarde())
+        else:
+            candidats += [
+                self._chemin_sauvegarde(), CODE_DIR / "cles.json", Path.cwd() / "cles.json",
+                Path.cwd().parent / "cles.json", CODE_DIR.parent / "cles.json",
+            ]
         vus: set[Path] = set()
         out = []
         for c in candidats:

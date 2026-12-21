@@ -18,7 +18,15 @@ Le script :
 6. compare l'empreinte de `requirements.txt` et ne réinstalle les dépendances que si elle change ou si un module manque ;
 7. installe ffmpeg si possible et ouvre **http://127.0.0.1:7891**.
 
-Le serveur reste lié à `127.0.0.1`. Les données locales sont stockées dans `PROFILE\STARTRECK`.
+Le serveur reste lié à `127.0.0.1`.
+
+## Compte local et installation
+
+Au premier lancement, crée un **pseudo** et un **code PIN de 4 chiffres**, puis connecte-toi avec ces informations. Les PIN sont hachés avec PBKDF2 et les sessions utilisent un cookie local `HttpOnly`. Les API et les fichiers privés exigent une session valide.
+
+Chaque compte dispose de son propre espace sous `PROFILE\STARTRECK\utilisateurs\<id>` : `configuration.json`, `missions.json`, `medias_universel.db`, `media/`, `portails/` et `cles.json`. La base des comptes et sessions est `PROFILE\STARTRECK\utilisateurs.db`. L’ancien profil global n’est pas copié automatiquement dans un nouveau compte : l’installation demande donc bien les informations de l’utilisateur.
+
+Le parcours est : **connexion → questionnaire d’installation → clés Agnes si nécessaire → question → proposition d’agents/workflows à cocher → production article ou code**.
 
 ## Questionnaire d'installation
 
@@ -50,11 +58,11 @@ Workflows fournis par défaut :
 - **Rédaction multi-agents** ;
 - **Contrôle qualité croisé**.
 
-Dans l'écran de question, choisir un **agent seul** ou un workflow et cliquer sur **Tester** exécute Agnes avant la validation. Le bouton **Utiliser le résultat** place la synthèse dans le champ de question.
+Dans l'écran de question, deux boutons sont disponibles : **Répondre par article** et **Je veux un code source**. Ils ne lancent aucun travail immédiatement : l'IA propose d'abord les agents et workflows du catalogue local, ou un spécialiste temporaire si le besoin l'exige. L'utilisateur coche sa sélection puis clique sur **Lancer avec cette sélection**. Les agents supplémentaires sont exécutés en parallèle via la flotte Agnes ; les workflows peuvent être séquentiels, parallèles ou DAG.
 
 Dans le bloc de réécriture, **Réécrire avec ce workflow** exécute le workflow sur l'ancien article et injecte son apport dans les consignes de réécriture.
 
-Pour chaque nouvelle question, l'IA crée aussi des agents spécialistes temporaires et un workflow dédié. Leur nom et leur rôle sont affichés dans **Le fil de l'IA**. La génération ne bloque plus l'ouverture de la mission ; le workflow dédié est attendu avant l'enrichissement, avec un délai maximal et un repli explicite. La mission conserve toujours la recherche web multi-sources et la relecture qualité avant la livraison.
+Lorsque le catalogue ne couvre pas le besoin, notamment pour un code source, l'IA crée des agents spécialistes temporaires et un workflow dédié pendant la proposition. Leur nom et leur rôle sont affichés avant l'exécution. La mission conserve toujours la recherche web multi-sources et la relecture qualité avant la livraison d'un article ; le mode code produit et valide les fichiers du portail.
 
 La flotte Agnes accepte les formats historiques `sk-…` et `label|rpm|sk-…`, ainsi que `label|rpm|parallel|sk-…` ou un JSON avec `modeles`, `image_modele` et `image_rpm` par clé. Le bouton **Découvrir les modèles** interrogue `/models` ; les modèles de code et les modèles image sont ensuite utilisés par la flotte. Le fichier de clés local est enregistré avec des permissions restrictives.
 
@@ -89,9 +97,9 @@ La base STAR-IA utilise désormais `medias_universel.db` et `medias_seed_univers
 
 L'écran **Annuaire RSS** permet de filtrer, découvrir, tester et ajouter manuellement un site/flux. Le formulaire **Ajouter manuellement une connaissance** permet d'enregistrer un article par URL ou avec un texte fourni.
 
-## Portail expérimental multi-fichiers
+## Génération de code source multi-fichiers
 
-Le bouton **PORTAL EXPÉRIMENTAL** demande à Agnes de générer un portail autonome (HTML/CSS/JavaScript, Python ou JSON selon la demande). Les chemins sont validés pour empêcher toute sortie du dossier, les fichiers sont limités en nombre et en taille, puis les syntaxes Python, JSON, JavaScript et HTML sont contrôlées localement. L'aperçu est servi sous `/portails/...` par le serveur `127.0.0.1`, jamais sur une interface publique. Si Agnes est indisponible, un portail de secours multi-fichiers est créé et l'avertissement est affiché.
+Le bouton **Je veux un code source** passe par la proposition d’agents/workflows, puis demande à Agnes de générer un portail autonome (HTML/CSS/JavaScript, Python ou JSON selon la demande). Les chemins sont validés pour empêcher toute sortie du dossier, les fichiers sont limités en nombre et en taille, puis les syntaxes Python, JSON, JavaScript et HTML sont contrôlées localement. L'aperçu est servi sous `/portails/...` par le serveur `127.0.0.1`, jamais sur une interface publique. Si Agnes est indisponible, un portail de secours multi-fichiers est créé et l'avertissement est affiché.
 
 ## Animation et export
 
@@ -102,10 +110,11 @@ Le bouton **ANIMER L'ÉMISSION** ouvre le lecteur. L'émission comporte treize r
 ```
 STARSHIP.bat                 installateur avec contrôle de date
 server/
-  main.py                    routes HTTP, SSE, configuration, missions et export
+  main.py                    routes HTTP, sessions, missions et exports
+  auth.py                    comptes locaux, PIN hachés, sessions et espaces privés
   config.py                  questionnaire libre, prompts, agents et workflows
   generation.py              génération IA des catalogues et des agents de question
-  coding.py                  portail expérimental multi-fichiers validé localement
+  coding.py                  génération de code multi-fichiers validée localement
   annuaire.py                découverte, cache et classement des flux RSS
   workflows.py               exécution séquentielle, parallèle et DAG des agents Agnes
   agents.py                  construction des prompts
@@ -153,7 +162,12 @@ web/
 | `POST /api/portail/generer` | générer et valider un portail multi-fichiers avec aperçu local |
 | `GET /api/mission/{id}/scene/{index}.svg` | scène SVG animée de l'émission |
 | `POST /api/brouillon/analyser` | obtenir des suggestions de prompt |
-| `POST /api/mission` | lancer une production, avec `workflow_id` optionnel |
+| `POST /api/auth/inscrire` | créer un compte local avec pseudo et PIN 4 chiffres |
+| `POST /api/auth/connexion` | ouvrir une session locale |
+| `GET /api/auth/etat` | état de la session et du compte |
+| `POST /api/auth/deconnexion` | fermer la session |
+| `POST /api/mission/propositions` | proposer les agents/workflows sans exécuter le travail |
+| `POST /api/mission` | lancer la production avec la sélection validée |
 | `POST /api/mission/{id}/reecrire` | réécrire avec consignes et `workflow_id` optionnel |
 | `GET /api/events` | flux SSE |
 | `GET /api/historique` | archive locale |
@@ -166,7 +180,7 @@ python -m py_compile server/*.py
 node --check web/hud.js
 ```
 
-Les tests du moteur multi-agents simulent les appels Agnes et ne consomment aucune clé API.
+Les tests du moteur multi-agents simulent les appels Agnes et ne consomment aucune clé API. Les tests PR 3 couvrent aussi les comptes, sessions, l'isolation des profils et le choix article/code.
 
 ## Visuels et licences
 

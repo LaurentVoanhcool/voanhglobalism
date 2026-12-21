@@ -4,15 +4,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import time
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                StreamingResponse)
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import agents, annuaire, animation, coding, config, fleet, generation, leecher, maitre, medias, rendu, scenes, workflows
+from . import agents, annuaire, animation, auth, coding, config, fleet, generation, leecher, maitre, medias, rendu, scenes, workflows
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 app = FastAPI(title="STAR-IA")
@@ -20,6 +21,56 @@ app = FastAPI(title="STAR-IA")
 MISSIONS: dict[int, maitre.Mission] = {}
 TACHES: dict[int, asyncio.Task] = {}
 _COMPTEUR = 0
+SESSION_COOKIE = "star_session"
+AUTH_PUBLIC = {
+    "/api/auth/etat", "/api/auth/inscrire", "/api/auth/connexion",
+    "/api/auth/deconnexion",
+}
+_PREPARES: set[tuple[int, str]] = set()
+_CONTEXTE_ACTIF: tuple[int, str] | None = None
+
+
+def _jeton_requete(request: Request) -> str | None:
+    authorization = request.headers.get("authorization", "")
+    if authorization.startswith("Bearer "):
+        return authorization[7:].strip()
+    return request.cookies.get(SESSION_COOKIE)
+
+
+def _preparer_contexte(utilisateur: dict) -> None:
+    global _CONTEXTE_ACTIF
+    cle_contexte = (utilisateur["id"], str(auth.RACINE))
+    if _CONTEXTE_ACTIF != cle_contexte:
+        for tache in list(TACHES.values()):
+            tache.cancel()
+        TACHES.clear()
+        MISSIONS.clear()
+        BUS.journal.clear()
+        BUS.abonnes.clear()
+        _CONTEXTE_ACTIF = cle_contexte
+    cle_preparation = cle_contexte
+    if cle_preparation not in _PREPARES:
+        medias.initialiser()
+        annuaire.initialiser()
+        _PREPARES.add(cle_preparation)
+    if (fleet.FLOTTE.utilisateur_id != utilisateur["id"]
+            or fleet.FLOTTE.utilisateur_racine != str(auth.RACINE)):
+        fleet.FLOTTE.cles = []
+        fleet.FLOTTE.charger()
+
+
+@app.middleware("http")
+async def protection_comptes(request: Request, call_next):
+    chemin = request.url.path
+    protege = chemin.startswith(("/api/", "/media/", "/portails/"))
+    if not protege or chemin in AUTH_PUBLIC:
+        return await call_next(request)
+    utilisateur = auth.session_de_token(_jeton_requete(request))
+    if utilisateur is None:
+        return JSONResponse({"erreur": "Connexion requise."}, status_code=401)
+    with auth.contexte_utilisateur(utilisateur):
+        _preparer_contexte(utilisateur)
+        return await call_next(request)
 
 
 class Bus:
@@ -52,10 +103,23 @@ BUS = Bus()
 MAITRE = maitre.Maitre(BUS)
 
 
+class DemandeAuth(BaseModel):
+    pseudo: str
+    pin: str
+
+
+class DemandeProposition(BaseModel):
+    question: str
+    type_demande: str = "auto"
+
+
 class DemandeMission(BaseModel):
     question: str
     prenom: str = ""
     workflow_id: str = ""
+    type_demande: str = "auto"
+    agents_selectionnees: list[dict] = Field(default_factory=list)
+    workflows_selectionnes: list[dict] = Field(default_factory=list)
 
 
 class DemandeProfil(BaseModel):
@@ -176,6 +240,7 @@ class DemandePrompt(BaseModel):
 
 @app.on_event("startup")
 async def demarrage() -> None:
+    auth.initialiser()
     medias.initialiser()
     annuaire.initialiser()
     n = fleet.FLOTTE.charger()
@@ -213,14 +278,94 @@ async def hud_css() -> HTMLResponse:
                         media_type="text/css")
 
 
-app.mount("/media", StaticFiles(directory=str(fleet.MEDIA), check_dir=False),
-          name="media")
 app.mount("/vendor", StaticFiles(directory=str(WEB / "vendor"),
                                  check_dir=False), name="vendor")
 app.mount("/assets", StaticFiles(directory=str(WEB / "assets"),
                                  check_dir=False), name="assets")
-app.mount("/portails", StaticFiles(directory=str(coding._dossier_racine()),
-                                   check_dir=False), name="portails")
+
+
+def _fichier_prive(racine: Path, chemin: str):
+    base = racine.resolve()
+    destination = (base / chemin).resolve()
+    try:
+        destination.relative_to(base)
+    except ValueError:
+        return JSONResponse({"erreur": "Fichier introuvable."}, status_code=404)
+    if not destination.is_file():
+        return JSONResponse({"erreur": "Fichier introuvable."}, status_code=404)
+    return FileResponse(destination)
+
+
+@app.get("/media/{chemin:path}")
+async def media_prive(chemin: str):
+    return _fichier_prive(fleet.media_courant(), chemin)
+
+
+@app.get("/portails/{chemin:path}")
+async def portail_prive(chemin: str):
+    return _fichier_prive(coding._dossier_racine(), chemin)
+
+
+def _reponse_session(utilisateur: dict, token: str) -> JSONResponse:
+    with auth.contexte_utilisateur(utilisateur):
+        configuration_complete = bool(config.charger().get("config_complete"))
+    response = JSONResponse({
+        "ok": True, "connecte": True, "utilisateur": utilisateur,
+        "pseudo": utilisateur["pseudo"], "config_complete": configuration_complete,
+    })
+    response.set_cookie(SESSION_COOKIE, token, max_age=604800, httponly=True,
+                        samesite="lax", secure=False, path="/")
+    return response
+
+
+@app.post("/api/auth/inscrire")
+async def inscrire_compte(d: DemandeAuth) -> JSONResponse:
+    try:
+        utilisateur = auth.inscrire(d.pseudo, d.pin)
+        utilisateur, token = auth.connecter(d.pseudo, d.pin)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    return _reponse_session(utilisateur, token)
+
+
+@app.post("/api/auth/connexion")
+async def connecter_compte(d: DemandeAuth) -> JSONResponse:
+    try:
+        utilisateur, token = auth.connecter(d.pseudo, d.pin)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=401)
+    return _reponse_session(utilisateur, token)
+
+
+@app.get("/api/auth/etat")
+async def etat_authentification(request: Request) -> JSONResponse:
+    utilisateur = auth.session_de_token(_jeton_requete(request))
+    if utilisateur is None:
+        return JSONResponse({"connecte": False, "besoin_compte": auth.nombre_utilisateurs() == 0})
+    with auth.contexte_utilisateur(utilisateur):
+        configuration_complete = bool(config.charger().get("config_complete"))
+    return JSONResponse({"connecte": True, "utilisateur": utilisateur,
+                         "pseudo": utilisateur["pseudo"],
+                         "config_complete": configuration_complete})
+
+
+@app.post("/api/auth/deconnexion")
+async def deconnecter_compte(request: Request) -> JSONResponse:
+    global _CONTEXTE_ACTIF
+    auth.deconnecter(_jeton_requete(request))
+    for tache in list(TACHES.values()):
+        tache.cancel()
+    TACHES.clear()
+    MISSIONS.clear()
+    BUS.journal.clear()
+    BUS.abonnes.clear()
+    _CONTEXTE_ACTIF = None
+    fleet.FLOTTE.cles = []
+    fleet.FLOTTE.utilisateur_id = None
+    fleet.FLOTTE.utilisateur_racine = None
+    response = JSONResponse({"ok": True, "connecte": False})
+    response.delete_cookie(SESSION_COOKIE)
+    return response
 
 
 # ————— configuration —————
@@ -661,12 +806,100 @@ async def scene_emission_svg(mid: int, index: int) -> HTMLResponse:
     return HTMLResponse(animation.scene_svg(manifest[index]), media_type="image/svg+xml")
 
 
+def _generation_depuis_selection(agents: list[dict], workflows_selectionnes: list[dict]) -> dict:
+    if not agents and not workflows_selectionnes:
+        return {}
+    return {
+        "agents": agents, "workflows": workflows_selectionnes,
+        "workflow": workflows_selectionnes[0] if workflows_selectionnes else None,
+        "explication": "Sélection validée par l'utilisateur avant le travail.",
+    }
+
+
+async def _executer_selection_code(mission: maitre.Mission) -> str:
+    selection = mission.generation_question
+    agents = selection.get("agents") or []
+    workflows_selectionnes = selection.get("workflows") or []
+    if selection.get("workflow") and not workflows_selectionnes:
+        workflows_selectionnes = [selection["workflow"]]
+    apports: list[str] = []
+    documents = "\n".join(
+        f"- {doc.get('titre', '')} ({doc.get('url', '')}) : {doc.get('texte', '')[:300]}"
+        for doc in mission.docs[:8]
+    ) or "(aucun document)"
+    texte_sources = f"{mission.question}\n\nSources web réunies :\n{documents}"
+    references = {
+        config.slug(str(etape.get("agent", "")))
+        for workflow in workflows_selectionnes for etape in workflow.get("etapes") or []
+        if isinstance(etape, dict)
+    }
+    for workflow in workflows_selectionnes:
+        resultat = await workflows.executer_workflow(
+            workflow["id"], texte_sources, mode="code",
+            agents_supplementaires=agents, workflow_supplementaire=workflow, bus=BUS,
+        )
+        apports.append(resultat.get("resultat", ""))
+        await BUS.publier({"type": "agents_question_resultat", "mission": mission.id,
+                           "workflow": workflow.get("nom"),
+                           "texte": resultat.get("resultat", "")[:1200]})
+    agents_additionnels = [
+        agent for agent in agents
+        if config.slug(str(agent.get("id", ""))) not in references
+        and config.slug(str(agent.get("nom", ""))) not in references
+    ]
+    if agents_additionnels:
+        resultats = await asyncio.gather(
+            *(workflows.executer_agent(agent, texte_sources, mode="code")
+              for agent in agents_additionnels), return_exceptions=True,
+        )
+        for agent, resultat in zip(agents_additionnels, resultats):
+            if isinstance(resultat, Exception):
+                raise resultat
+            apports.append(resultat)
+            await BUS.publier({"type": "agents_question_resultat", "mission": mission.id,
+                               "workflow": agent.get("nom"), "texte": resultat[:1200]})
+    return "\n\n".join(apports)
+
+
+async def _lancer_code(mission: maitre.Mission) -> None:
+    try:
+        mission.phase = mission.statut = "agents"
+        await MAITRE.rechercher(mission)
+        apport = await _executer_selection_code(mission)
+        documents = "\n".join(
+            f"- {doc.get('titre', '')} ({doc.get('url', '')})"
+            for doc in mission.docs[:8]
+        )
+        contexte_code = (apport + ("\n\nSources web :\n" + documents if documents else "")
+                         + ("\n\nConsignes de réécriture :\n" + mission.memoire if mission.memoire else "")).strip()
+        if apport:
+            mission.apport_agents = (mission.apport_agents + "\n" + apport).strip()
+        mission.phase = mission.statut = "code"
+        await BUS.publier({"type": "code_en_cours", "mission": mission.id})
+        portail = await coding.generer(mission.question, contexte_agents=contexte_code)
+        mission.portail = portail
+        mission.article = f"# {mission.question[:80]}\n\nPortail multi-fichiers généré avec les agents sélectionnés."
+        mission.phase = mission.statut = "livrée"
+        maitre.archiver(mission)
+        await BUS.publier({"type": "code_livre", "mission": mission.id,
+                           "portail": portail, "titre": mission.question[:80],
+                           "duree": round(time.monotonic() - mission.t0, 1)})
+    except Exception as exc:
+        mission.phase = mission.statut = "erreur"
+        await BUS.publier({"type": "erreur", "mission": mission.id,
+                           "texte": f"Production du code impossible : {str(exc)[:300]}"})
+
+
 async def _lancer_mission(question: str, consignes: str = "",
                           ancien_article: str = "", prenom: str = "",
-                          workflow_id: str = "") -> JSONResponse:
+                          workflow_id: str = "", type_demande: str = "auto",
+                          agents_selectionnees: list[dict] | None = None,
+                          workflows_selectionnes: list[dict] | None = None) -> JSONResponse:
     global _COMPTEUR
     if not question.strip():
         return JSONResponse({"erreur": "question vide"}, status_code=400)
+    if type_demande not in {"auto", "article", "code"}:
+        return JSONResponse({"erreur": "type_demande doit être auto, article ou code"}, status_code=400)
     if not fleet.FLOTTE.cles:
         return JSONResponse({"erreur": "aucune clé API armée : colle tes "
                              "clés dans le cadre « Clés API Agnes », ou "
@@ -680,19 +913,48 @@ async def _lancer_mission(question: str, consignes: str = "",
             apport_agents = resultat_workflow.get("resultat", "")
         except Exception as exc:
             return JSONResponse({"erreur": f"Workflow refusé : {str(exc)[:300]}"}, status_code=502)
+        agents_selectionnees = []
+        workflows_selectionnes = []
+    elif not agents_selectionnees and not workflows_selectionnes:
+        agents_selectionnees = workflows.liste_agents()[:2]
+        workflows_selectionnes = workflows.liste_workflows()[:1]
+    generation_question = _generation_depuis_selection(
+        agents_selectionnees or [], workflows_selectionnes or [],
+    )
     _COMPTEUR += 1
     mid = _COMPTEUR
-    mission = maitre.Mission(mid, question.strip(), consignes, ancien_article,
-                             prenom, apport_agents=apport_agents)
-    mission.generation_task = asyncio.create_task(generation.generer_pour_question(question.strip()))
+    mission = maitre.Mission(
+        mid, question.strip(), consignes, ancien_article, prenom,
+        apport_agents=apport_agents, generation_question=generation_question,
+        type_demande=type_demande,
+    )
     MISSIONS[mid] = mission
     await BUS.publier({"type": "mission", "mission": mid,
-                       "question": mission.question,
-                       "contrat": mission.contrat,
+                       "question": mission.question, "contrat": mission.contrat,
+                       "type_demande": mission.type_demande,
                        "reecriture": bool(mission.memoire)})
-    TACHES[mid] = asyncio.create_task(MAITRE.lancer(mission))
+    if mission.contrat.get("kind") == "code":
+        TACHES[mid] = asyncio.create_task(_lancer_code(mission))
+    else:
+        TACHES[mid] = asyncio.create_task(MAITRE.lancer(mission))
     return JSONResponse({"mission": mid, "contrat": mission.contrat,
+                         "type_demande": mission.type_demande,
                          "reecriture": bool(mission.memoire)})
+
+
+@app.post("/api/mission/propositions")
+async def proposer_mission(d: DemandeProposition) -> JSONResponse:
+    if not fleet.FLOTTE.cles:
+        return JSONResponse({"erreur": "Arme d'abord tes clés API Agnes."}, status_code=503)
+    try:
+        proposition = await asyncio.wait_for(
+            generation.proposer_agents_workflows(d.question, d.type_demande), timeout=120,
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Proposition indisponible : {str(exc)[:300]}"}, status_code=502)
+    return JSONResponse({"ok": True, "proposition": proposition})
 
 
 @app.post("/api/mission")
@@ -702,7 +964,11 @@ async def creer_mission(d: DemandeMission) -> JSONResponse:
             config.mettre_a_jour_profil(prenom=d.prenom)
         except ValueError as exc:
             return JSONResponse({"erreur": str(exc)}, status_code=400)
-    return await _lancer_mission(d.question, prenom=d.prenom, workflow_id=d.workflow_id)
+    return await _lancer_mission(
+        d.question, prenom=d.prenom, workflow_id=d.workflow_id,
+        type_demande=d.type_demande, agents_selectionnees=d.agents_selectionnees,
+        workflows_selectionnes=d.workflows_selectionnes,
+    )
 
 
 @app.post("/api/mission/{mid}/reecrire")
@@ -714,16 +980,18 @@ async def reecrire_mission(mid: int, d: DemandeReecriture) -> JSONResponse:
         return JSONResponse({"erreur": "consignes vides : dis ce que tu "
                              "veux changer dans la réécriture"},
                             status_code=400)
-    question, ancien, prenom = "", "", ""
+    question, ancien, prenom, type_demande = "", "", "", "auto"
     mission = MISSIONS.get(mid)
     if mission:
         question, ancien, prenom = mission.question, mission.article, mission.prenom
+        type_demande = mission.type_demande
     else:
         for e in maitre.charger_archive():
             if e.get("id") == mid:
                 question = e.get("question", "")
                 ancien = e.get("article", "")
                 prenom = e.get("prenom", "")
+                type_demande = e.get("type_demande", "auto")
                 break
     if not question:
         return JSONResponse({"erreur": "mission inconnue"}, status_code=404)
@@ -739,7 +1007,7 @@ async def reecrire_mission(mid: int, d: DemandeReecriture) -> JSONResponse:
             )
         except Exception as exc:
             return JSONResponse({"erreur": f"Workflow de réécriture refusé : {str(exc)[:300]}"}, status_code=502)
-    return await _lancer_mission(question, consignes, ancien, prenom)
+    return await _lancer_mission(question, consignes, ancien, prenom, type_demande=type_demande)
 
 
 # ————— export MP4 du film —————
@@ -786,7 +1054,7 @@ async def exporter_film(mid: int, d: DemandeExport) -> JSONResponse:
 
 @app.get("/api/mission/{mid}/film")
 async def film(mid: int, format: str = "portrait") -> FileResponse:
-    chemin = fleet.MEDIA / f"mission_{mid}" / f"film_{format}.mp4"
+    chemin = fleet.media_courant() / f"mission_{mid}" / f"film_{format}.mp4"
     if not chemin.exists():
         return JSONResponse({"erreur": "film non rendu : lance l'export "
                              "d'abord"}, status_code=404)
@@ -797,7 +1065,8 @@ async def film(mid: int, format: str = "portrait") -> FileResponse:
 def _etat(mission: maitre.Mission) -> dict:
     return {
         "id": mission.id, "question": mission.question,
-        "prenom": mission.prenom,
+        "prenom": mission.prenom, "type_demande": mission.type_demande,
+        "portail": mission.portail,
         "statut": mission.statut, "phase": mission.phase,
         "contrat": mission.contrat, "plan": mission.plan,
         "images": mission.images, "manifest": mission.manifest,
