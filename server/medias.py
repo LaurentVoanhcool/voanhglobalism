@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import re
 import sqlite3
 import unicodedata
@@ -15,8 +17,10 @@ from pathlib import Path
 import httpx
 
 DOSSIER = Path.home() / "STARTRECK"
-DB_PATH = DOSSIER / "medias.db"
+DB_PATH = Path(os.environ.get("STAR_IA_MEDIAS_DB", str(DOSSIER / "medias_universel.db")))
+LEGACY_DB_PATH = DOSSIER / "medias.db"
 SEED = Path(__file__).with_name("medias_seed.json")
+SEED_UNIVERSEL = Path(__file__).with_name("medias_seed_universel.json")
 USER_AGENT = "STAR-IA/1.0 - lecture publique des flux RSS"
 STOP = {
     "le", "la", "les", "de", "des", "du", "un", "une", "et", "ou", "en", "dans", "pour", "qui", "que", "quoi", "comment", "pourquoi", "sur", "au", "aux", "à", "a", "est", "sont", "avec", "par", "plus", "tout", "tous", "cette", "ce", "cet", "son", "sa", "ses", "leur", "leurs", "nous", "vous", "il", "elle", "ils", "elles", "je", "veux", "fais", "fait",
@@ -69,8 +73,9 @@ def _connexion() -> sqlite3.Connection:
 
 
 def initialiser() -> None:
-    DOSSIER.mkdir(parents=True, exist_ok=True)
-    seeds = json.loads(SEED.read_text(encoding="utf-8"))
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    seed = SEED_UNIVERSEL if DB_PATH.name == "medias_universel.db" and SEED_UNIVERSEL.exists() else SEED
+    seeds = json.loads(seed.read_text(encoding="utf-8"))
     with _connexion() as connexion:
         connexion.executescript(SCHEMA)
         for media in seeds:
@@ -400,3 +405,93 @@ def stats() -> dict:
         medias_total = connexion.execute("SELECT COUNT(*) FROM medias").fetchone()[0]
     return {"articles": total, "medias_disponibles": disponibles, "medias_total": medias_total,
             "categories": categories()}
+
+
+def legacy_disponible() -> bool:
+    try:
+        return LEGACY_DB_PATH.exists() and LEGACY_DB_PATH.resolve() != DB_PATH.resolve()
+    except OSError:
+        return False
+
+
+def importer_legacy() -> dict:
+    if not legacy_disponible():
+        return {"medias": 0, "connaissances": 0, "importe": False}
+    initialiser()
+    with _connexion() as connexion:
+        avant_medias = connexion.execute("SELECT COUNT(*) FROM medias").fetchone()[0]
+        avant_connaissances = connexion.execute("SELECT COUNT(*) FROM connaissances").fetchone()[0]
+        connexion.execute("ATTACH DATABASE ? AS legacy", (str(LEGACY_DB_PATH),))
+        connexion.execute(
+            """INSERT OR IGNORE INTO medias
+            (id, nom, pays, langue, site, flux, fiabilite, priorite, description,
+             disponible, dernier_test, delai_ms, erreur)
+            SELECT id, nom, pays, langue, site, flux, fiabilite, priorite, description,
+                   disponible, dernier_test, delai_ms, erreur FROM legacy.medias"""
+        )
+        connexion.execute(
+            """INSERT OR IGNORE INTO connaissances
+            (url, titre, media_id, media, pays, sujet, texte, categorie, tags,
+             date_publication, date_extraction, fiabilite, score_source)
+            SELECT url, titre, media_id, media, pays, sujet, texte, categorie, tags,
+                   date_publication, date_extraction, fiabilite, score_source
+            FROM legacy.connaissances"""
+        )
+        apres_medias = connexion.execute("SELECT COUNT(*) FROM medias").fetchone()[0]
+        apres_connaissances = connexion.execute("SELECT COUNT(*) FROM connaissances").fetchone()[0]
+    return {
+        "medias": apres_medias - avant_medias,
+        "connaissances": apres_connaissances - avant_connaissances,
+        "importe": True,
+    }
+
+
+def ajouter_media(media: dict) -> str:
+    initialiser()
+    flux = str(media.get("flux", "")).strip()
+    site = str(media.get("site", "")).strip()
+    if not re.match(r"^https?://", flux) or not re.match(r"^https?://", site):
+        raise ValueError("Le site et le flux doivent être des URL HTTP(S) valides.")
+    identifiant = media.get("id") or "rss_" + hashlib.sha1(flux.encode()).hexdigest()[:12]
+    with _connexion() as connexion:
+        connexion.execute(
+            """INSERT OR IGNORE INTO medias
+            (id, nom, pays, langue, site, flux, fiabilite, priorite, description)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (identifiant, str(media.get("nom") or site)[:200], str(media.get("pays") or "Divers")[:100],
+             str(media.get("langue") or "fr")[:20], site, flux,
+             max(1, min(5, int(media.get("fiabilite") or 2))),
+             max(0, min(100, int(media.get("priorite") or 45))),
+             str(media.get("description") or "Flux RSS découvert ou ajouté manuellement.")[:500]),
+        )
+    return identifiant
+
+
+async def ajouter_connaissance_manuelle(url: str, titre: str = "", texte: str = "",
+                                        categorie: str = "", media: str = "Manuel",
+                                        pays: str = "Divers", sujet: str = "") -> dict:
+    url = (url or "").strip()
+    if not re.match(r"^https?://", url):
+        raise ValueError("Une URL HTTP(S) valide est nécessaire.")
+    titre = (titre or "").strip() or url
+    texte = (texte or "").strip()
+    if not texte:
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.get(url, timeout=15, follow_redirects=True,
+                                            headers={"User-Agent": USER_AGENT})
+                response.raise_for_status()
+                texte = extraire_texte_html(response.text)
+        except Exception as exc:
+            raise ValueError(f"Impossible de lire la page : {str(exc)[:180]}") from exc
+    if len(texte) < 20:
+        raise ValueError("Ajoute un texte ou choisis une page contenant du contenu lisible.")
+    doc = {
+        "url": url, "titre": titre[:500], "media_id": "manuel",
+        "media": (media or "Manuel")[:200], "pays": (pays or "Divers")[:100],
+        "texte": texte[:6000], "date": "", "fiabilite": 3, "score_source": 50,
+    }
+    _enregistrer_connaissance(doc, (sujet or categorie or titre)[:500])
+    if categorie:
+        mettre_a_jour_classes([{"url": url, "categorie": categorie[:100], "tags": ["manuel"]}])
+    return doc

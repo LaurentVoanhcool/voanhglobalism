@@ -358,3 +358,14 @@ html[data-theme="nuit"] .workflow-step { background: rgba(0, 12, 9, .55); }
   .workflow-actions { flex-direction: column; }
 }
 .workflow-agent-button { width: 100%; margin-top: 8px; }
+.kb-manual { padding: 14px; margin-bottom: 18px; }
+.kb-manual summary { cursor: pointer; color: var(--vert); font-weight: 700; }
+.kb-manual-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.kb-manual textarea { margin-top: 10px; }
+.kb-manual .secondary { margin-top: 10px; }
+.annuaire-toolbar { grid-template-columns: 1fr 1fr auto; }
+.annuaire-toolbar .primary { width: auto; margin: 0; }
+#annuaire-list button { border: 1px solid var(--vert); border-radius: 6px; padding: 5px 8px; color: var(--vert); background: transparent; }
+@media (max-width: 700px) {
+  .kb-manual-grid, .annuaire-toolbar { grid-template-columns: 1fr; }
+}

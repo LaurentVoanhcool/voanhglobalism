@@ -12,7 +12,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, config, fleet, leecher, maitre, medias, rendu, scenes, workflows
+from . import agents, annuaire, config, fleet, generation, leecher, maitre, medias, rendu, scenes, workflows
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 app = FastAPI(title="STAR-IA")
@@ -108,6 +108,34 @@ class DemandeReecriture(BaseModel):
 
 class DemandeQuestionnaire(BaseModel):
     reponses: dict
+    generer: bool = True
+
+
+class DemandeDecouverte(BaseModel):
+    sujet: str = ""
+    categorie: str = ""
+    langue: str = "fr"
+    limite: int = 8
+
+
+class DemandeAnnuaireManuel(BaseModel):
+    nom: str
+    site: str
+    flux: str
+    categorie: str = ""
+    sujet: str = ""
+    langue: str = "fr"
+    description: str = ""
+
+
+class DemandeConnaissanceManuelle(BaseModel):
+    url: str
+    titre: str = ""
+    texte: str = ""
+    categorie: str = ""
+    media: str = "Manuel"
+    pays: str = "Divers"
+    sujet: str = ""
 
 
 class DemandeWorkflowExecution(BaseModel):
@@ -145,6 +173,7 @@ class DemandePrompt(BaseModel):
 @app.on_event("startup")
 async def demarrage() -> None:
     medias.initialiser()
+    annuaire.initialiser()
     n = fleet.FLOTTE.charger()
     cfg = config.charger()
     if n:
@@ -220,10 +249,25 @@ async def enregistrer_questionnaire(d: DemandeQuestionnaire) -> JSONResponse:
         config.appliquer_questionnaire(d.reponses)
     except ValueError as exc:
         return JSONResponse({"erreur": str(exc)}, status_code=400)
+    generation_ia = {"statut": "ignore"}
+    if d.generer:
+        if not fleet.FLOTTE.cles:
+            generation_ia = {"statut": "cles_requises"}
+        else:
+            try:
+                resultat = await generation.generer_configuration(d.reponses)
+                generation_ia = {
+                    "statut": "ok",
+                    "agents": [agent["nom"] for agent in resultat["agents"]],
+                    "workflows": [workflow["nom"] for workflow in resultat["workflows"]],
+                }
+            except Exception as exc:
+                generation_ia = {"statut": "erreur", "erreur": str(exc)[:300]}
     await BUS.publier({"type": "config", "config": config.get_config_publique()})
     return JSONResponse({
         "ok": True, "config": config.get_config_publique(),
         "agents": config.resume_agents(), "workflows": config.resume_workflows(),
+        "generation_ia": generation_ia,
     })
 
 
@@ -312,6 +356,69 @@ async def executer_workflow_api(d: DemandeWorkflowExecution) -> JSONResponse:
     except Exception as exc:
         return JSONResponse({"erreur": f"Workflow indisponible : {str(exc)[:300]}"}, status_code=502)
     return JSONResponse(resultat)
+
+
+# ————— annuaire RSS et connaissances manuelles —————
+@app.get("/api/annuaire")
+async def liste_annuaire_api(categorie: str = "", sujet: str = "") -> JSONResponse:
+    return JSONResponse({"entrees": annuaire.liste(categorie, sujet)})
+
+
+@app.post("/api/annuaire/decouvrir")
+async def decouvrir_annuaire_api(d: DemandeDecouverte) -> JSONResponse:
+    try:
+        entrees = await annuaire.decouvrir(
+            sujet=d.sujet, categorie=d.categorie, langue=d.langue,
+            limite=max(1, min(d.limite, 20)),
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Découverte indisponible : {str(exc)[:300]}"}, status_code=502)
+    return JSONResponse({"ok": True, "entrees": entrees, "total": len(entrees)})
+
+
+@app.post("/api/annuaire/ajouter")
+async def ajouter_annuaire_api(d: DemandeAnnuaireManuel) -> JSONResponse:
+    try:
+        entree = annuaire.ajouter(
+            nom=d.nom, site=d.site, flux=d.flux, categorie=d.categorie,
+            sujet=d.sujet, langue=d.langue, description=d.description,
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "entree": entree})
+
+
+@app.post("/api/annuaire/{identifiant}/tester")
+async def tester_annuaire_api(identifiant: str) -> JSONResponse:
+    entree = await annuaire.tester_entree(identifiant)
+    if entree is None:
+        return JSONResponse({"erreur": "Entrée introuvable."}, status_code=404)
+    return JSONResponse({"ok": True, "entree": entree})
+
+
+@app.post("/api/connaissances/ajouter")
+async def ajouter_connaissance_api(d: DemandeConnaissanceManuelle) -> JSONResponse:
+    try:
+        doc = await medias.ajouter_connaissance_manuelle(
+            url=d.url, titre=d.titre, texte=d.texte, categorie=d.categorie,
+            media=d.media, pays=d.pays, sujet=d.sujet,
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Ajout impossible : {str(exc)[:300]}"}, status_code=502)
+    await BUS.publier({"type": "connaissance_ajoutee", "url": doc["url"], "titre": doc["titre"]})
+    return JSONResponse({"ok": True, "connaissance": doc, "stats": medias.stats()})
+
+
+@app.post("/api/connaissances/importer-legacy")
+async def importer_legacy_api() -> JSONResponse:
+    resultat = medias.importer_legacy()
+    await BUS.publier({"type": "legacy_importe", **resultat})
+    return JSONResponse({"ok": True, **resultat, "stats": medias.stats(),
+                         "legacy_disponible": medias.legacy_disponible()})
 
 
 # ————— événements —————
@@ -530,10 +637,15 @@ async def _lancer_mission(question: str, consignes: str = "",
             apport_agents = resultat_workflow.get("resultat", "")
         except Exception as exc:
             return JSONResponse({"erreur": f"Workflow refusé : {str(exc)[:300]}"}, status_code=502)
+    try:
+        generation_question = await generation.generer_pour_question(question.strip())
+    except Exception as exc:
+        generation_question = {"agents": [], "workflow": None, "erreur": str(exc)[:300]}
     _COMPTEUR += 1
     mid = _COMPTEUR
     mission = maitre.Mission(mid, question.strip(), consignes, ancien_article,
-                             prenom, apport_agents=apport_agents)
+                             prenom, apport_agents=apport_agents,
+                             generation_question=generation_question)
     MISSIONS[mid] = mission
     await BUS.publier({"type": "mission", "mission": mid,
                        "question": mission.question,

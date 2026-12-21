@@ -354,15 +354,26 @@ async function validerConfig() {
   try {
     const response = await fetch("/api/config/questionnaire", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reponses }),
+      body: JSON.stringify({ reponses, generer: true }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.erreur || "Configuration refusée");
     state.config = data.config;
     appliquerConfig(data.config);
     peuplerWorkflows(data.workflows || data.config.workflows || []);
-    $("#config-etat").textContent = "Questionnaire et agents enregistrés !";
-    $("#config-etat").className = "form-note success";
+    const generation = data.generation_ia || {};
+    let message = "Questionnaire et agents enregistrés !";
+    let classe = "form-note success";
+    if (generation.statut === "ok") {
+      message = `L'IA a créé ${generation.agents.length} agents et ${generation.workflows.length} workflows dédiés.`;
+    } else if (generation.statut === "erreur") {
+      message = `Configuration de base enregistrée, génération IA indisponible : ${generation.erreur}`;
+      classe = "form-note error";
+    } else if (generation.statut === "cles_requises") {
+      message = "Configuration enregistrée. Ajoute des clés Agnes pour générer les agents automatiquement.";
+    }
+    $("#config-etat").textContent = message;
+    $("#config-etat").className = classe;
     await delai(600);
     frame(state.clesArmees ? "frame-question" : "frame-cles");
   } catch (error) {
@@ -376,6 +387,35 @@ async function validerConfig() {
 function modifierQuestionnaire() {
   remplirQuestionnaire(state.config || {});
   frame("frame-config");
+}
+
+async function decouvrirRssConfig() {
+  const button = $("#decouvrir-rss-config");
+  button.disabled = true;
+  button.textContent = "RECHERCHE OPEN WEB…";
+  $("#rss-config-resultat").textContent = "Recherche de sites avec flux RSS/Atom…";
+  try {
+    const response = await fetch("/api/annuaire/decouvrir", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sujet: $("#cfg-domaine").value.trim() || $("#cfg-but").value.trim(),
+        categorie: $("#cfg-contexte").value.trim(), langue: $("#cfg-langue").value.trim() || "fr",
+        limite: 10,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Découverte refusée");
+    const entrees = data.entrees || [];
+    $("#rss-config-resultat").innerHTML = entrees.length ? `
+      <p><strong>${entrees.length} flux valides ajoutés à l'annuaire.</strong></p>
+      ${entrees.map((entree) => `<p><a href="${esc(urlSure(entree.flux))}" target="_blank" rel="noopener">${esc(entree.nom)}</a> — ${esc(entree.categorie || entree.sujet)}</p>`).join("")}`
+      : "Aucun flux valide trouvé. Élargis le sujet ou réessaie plus tard.";
+  } catch (error) {
+    $("#rss-config-resultat").textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "DÉCOUVRIR DES SITES RSS POUR MON SUJET";
+  }
 }
 
 // ————— Admin : phrases —————
@@ -997,12 +1037,128 @@ function appliquerTheme(theme) {
   $("#theme").textContent = theme === "nuit" ? "☀️" : "🌙";
 }
 
+function rendreAnnuaire(entrees) {
+  $("#annuaire-list").innerHTML = (entrees || []).map((entree) => `
+    <article class="media-card ${entree.disponible === 1 ? "ok" : entree.disponible === 0 ? "off" : "wait"}">
+      <div class="media-head"><div><h3>${esc(entree.nom)}</h3><span>${esc(entree.categorie || "Divers")}${entree.sujet ? ` · ${esc(entree.sujet)}` : ""}</span></div><span class="availability ${entree.disponible === 1 ? "ok" : entree.disponible === 0 ? "off" : "wait"}">${entree.disponible === 1 ? "XML valide" : entree.disponible === 0 ? "invalide" : "à tester"}</span></div>
+      <p>${esc(entree.description || "Flux RSS/Atom")}</p>
+      <div class="media-links"><a href="${esc(urlSure(entree.flux))}" target="_blank" rel="noopener">Flux RSS/Atom ↗</a><a href="${esc(urlSure(entree.site))}" target="_blank" rel="noopener">Site ↗</a><button type="button" data-test-annuaire="${esc(entree.id)}">Tester</button></div>
+      ${entree.erreur ? `<p class="media-error">${esc(entree.erreur)}</p>` : ""}
+    </article>`).join("") || '<p class="muted empty-state">Aucun site. Lance une découverte ou ajoute un flux manuellement.</p>';
+}
+
+async function chargerAnnuaire() {
+  const sujet = $("#annuaire-sujet").value.trim();
+  const categorie = $("#annuaire-categorie").value.trim();
+  const response = await fetch(`/api/annuaire?sujet=${encodeURIComponent(sujet)}&categorie=${encodeURIComponent(categorie)}`);
+  const data = await response.json();
+  rendreAnnuaire(data.entrees || []);
+}
+
+async function decouvrirAnnuaire() {
+  const button = $("#annuaire-decouvrir");
+  button.disabled = true;
+  button.textContent = "RECHERCHE…";
+  $("#annuaire-etat").textContent = "Recherche ouverte de flux RSS/Atom…";
+  try {
+    const response = await fetch("/api/annuaire/decouvrir", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sujet: $("#annuaire-sujet").value.trim(), categorie: $("#annuaire-categorie").value.trim(),
+        langue: state.config?.langue || "fr", limite: 15,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Découverte refusée");
+    $("#annuaire-etat").textContent = `${data.total || 0} nouveau(x) flux valide(s) ajouté(s).`;
+    await chargerAnnuaire();
+  } catch (error) {
+    $("#annuaire-etat").textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "DÉCOUVRIR";
+  }
+}
+
+async function ajouterAnnuaireManuel() {
+  const button = $("#annuaire-manual-ajouter");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/annuaire/ajouter", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nom: $("#annuaire-manual-nom").value.trim(), site: $("#annuaire-manual-site").value.trim(),
+        flux: $("#annuaire-manual-flux").value.trim(), categorie: $("#annuaire-manual-categorie").value.trim(),
+        sujet: $("#annuaire-manual-sujet").value.trim(),
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Ajout refusé");
+    $("#annuaire-etat").textContent = "Site et flux ajoutés à l'annuaire.";
+    await chargerAnnuaire();
+  } catch (error) {
+    $("#annuaire-etat").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function testerAnnuaire(identifiant) {
+  const response = await fetch(`/api/annuaire/${encodeURIComponent(identifiant)}/tester`, { method: "POST" });
+  const data = await response.json();
+  $("#annuaire-etat").textContent = response.ok ? (data.entree.disponible ? "Flux XML valide." : "Flux invalide.") : data.erreur;
+  await chargerAnnuaire();
+}
+
+async function ajouterConnaissanceManuelle() {
+  const button = $("#kb-manual-ajouter");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/connaissances/ajouter", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: $("#kb-manual-url").value.trim(), titre: $("#kb-manual-titre").value.trim(),
+        media: $("#kb-manual-media").value.trim(), categorie: $("#kb-manual-categorie").value.trim(),
+        texte: $("#kb-manual-texte").value.trim(),
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Ajout refusé");
+    $("#kb-manual-etat").textContent = "Connaissance ajoutée à la base.";
+    $("#kb-manual-etat").className = "form-note success";
+    $("#kb-manual-url").value = ""; $("#kb-manual-titre").value = ""; $("#kb-manual-texte").value = "";
+    await chargerConnaissances();
+  } catch (error) {
+    $("#kb-manual-etat").textContent = error.message;
+    $("#kb-manual-etat").className = "form-note error";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function importerLegacy() {
+  const button = $("#kb-importer-legacy");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/connaissances/importer-legacy", { method: "POST" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Import refusé");
+    $("#kb-manual-etat").textContent = data.importe ? `${data.medias} média(s) et ${data.connaissances} connaissance(s) importé(s).` : "Aucune ancienne base distincte trouvée.";
+    await chargerConnaissances();
+  } catch (error) {
+    $("#kb-manual-etat").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 // ————— Navigation —————
 $("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.config?.config_complete ? "frame-question" : state.clesArmees ? "frame-config" : "frame-cles"));
 $("#nav-config").addEventListener("click", () => frame("frame-config-avancee"));
 $("#nav-admin").addEventListener("click", async () => { frame("frame-admin"); await chargerAdmin(); });
 $("#nav-connaissances").addEventListener("click", async () => { frame("frame-connaissances"); await chargerConnaissances(); });
 $("#nav-medias").addEventListener("click", async () => { frame("frame-medias"); await chargerMedias(); });
+$("#nav-annuaire").addEventListener("click", async () => { frame("frame-annuaire"); await chargerAnnuaire(); });
 $("#kb-actualiser").addEventListener("click", chargerConnaissances);
 $("#kb-classifier").addEventListener("click", classerConnaissances);
 $("#kb-category").addEventListener("change", chargerConnaissances);
@@ -1060,6 +1216,15 @@ sources.onmessage = (event) => {
     case "workflow_agent_fin": log(`✔ Agent ${ev.agent} a terminé`); break;
     case "workflow_fin": log(`Workflow ${ev.nom || ev.workflow} terminé`, "sys"); break;
     case "workflow_erreur": log(`Workflow ${ev.agent || ev.workflow} : ${ev.texte}`, "err"); break;
+    case "generation_question":
+      log(`Agents créés pour la question : ${(ev.agents || []).join(", ") || "agents universels"} · Workflow : ${ev.workflow || "non généré"}`, "sys");
+      if (ev.explication) log(ev.explication);
+      if (ev.erreur) log(`Génération dédiée indisponible : ${ev.erreur}`, "err");
+      break;
+    case "agents_question_resultat": log(`Apport des spécialistes : ${ev.texte}`, "sys"); break;
+    case "generation_erreur": log(`Agents de la question : ${ev.texte}`, "err"); break;
+    case "connaissance_ajoutee": log(`Connaissance manuelle ajoutée : ${ev.titre}`, "sys"); rafraichirStats(); break;
+    case "legacy_importe": log(`Ancienne base : ${ev.medias || 0} média(s), ${ev.connaissances || 0} connaissance(s) importée(s)`, "sys"); rafraichirStats(); break;
     case "erreur": log(ev.texte, "err"); $("#mission-status span").textContent = "ERREUR"; break;
   }
 };
@@ -1067,6 +1232,16 @@ sources.onmessage = (event) => {
 // ————— Événements —————
 $("#armer").addEventListener("click", armer);
 $("#valider-config").addEventListener("click", validerConfig);
+$("#decouvrir-rss-config").addEventListener("click", decouvrirRssConfig);
+$("#annuaire-decouvrir").addEventListener("click", decouvrirAnnuaire);
+$("#annuaire-manual-ajouter").addEventListener("click", ajouterAnnuaireManuel);
+$("#annuaire-actualiser").addEventListener("click", chargerAnnuaire);
+$("#kb-manual-ajouter").addEventListener("click", ajouterConnaissanceManuelle);
+$("#kb-importer-legacy").addEventListener("click", importerLegacy);
+$("#annuaire-list").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-test-annuaire]");
+  if (button) testerAnnuaire(button.dataset.testAnnuaire);
+});
 $("#modifier-questionnaire").addEventListener("click", modifierQuestionnaire);
 $("#tester-workflow").addEventListener("click", testerWorkflow);
 $("#tester-agent").addEventListener("click", testerAgent);

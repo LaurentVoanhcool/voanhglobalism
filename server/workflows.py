@@ -42,10 +42,18 @@ async def executer_agent(agent: dict, texte: str, mode: str = "question",
 
 
 async def executer_workflow(identifiant: str, texte: str, mode: str = "question",
-                            consignes: str = "", bus=None) -> dict:
-    workflow = trouver_workflow(identifiant)
+                            consignes: str = "", bus=None,
+                            agents_supplementaires: list[dict] | None = None,
+                            workflow_supplementaire: dict | None = None) -> dict:
+    workflow = workflow_supplementaire or trouver_workflow(identifiant)
     if workflow is None:
         raise ValueError(f"Workflow inconnu : {identifiant}")
+
+    def agent_par_id(identifiant_agent: str) -> dict | None:
+        for agent in agents_supplementaires or []:
+            if agent.get("id") == identifiant_agent or config.slug(agent.get("nom", "")) == identifiant_agent:
+                return agent
+        return trouver_agent(identifiant_agent)
     etapes = workflow.get("etapes") or []
     if not etapes:
         raise ValueError("Ce workflow ne contient aucune étape.")
@@ -58,7 +66,7 @@ async def executer_workflow(identifiant: str, texte: str, mode: str = "question"
     if workflow.get("mode") == "parallel":
         taches = []
         for etape in etapes:
-            agent = trouver_agent(str(etape.get("agent", "")))
+            agent = agent_par_id(str(etape.get("agent", "")))
             if agent is None:
                 steps.append({"agent": str(etape.get("agent", "")), "erreur": "agent inactif ou inconnu"})
                 continue
@@ -82,7 +90,7 @@ async def executer_workflow(identifiant: str, texte: str, mode: str = "question"
     else:
         for etape in etapes:
             identifiant_agent = str(etape.get("agent", ""))
-            agent = trouver_agent(identifiant_agent)
+            agent = agent_par_id(identifiant_agent)
             if agent is None:
                 steps.append({"agent": identifiant_agent, "erreur": "agent inactif ou inconnu"})
                 continue

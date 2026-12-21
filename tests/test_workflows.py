@@ -52,6 +52,27 @@ class WorkflowsTest(unittest.TestCase):
         self.assertEqual(len(resultat["steps"]), 2)
         self.assertIn("analyse croisée", resultat["resultat"])
 
+    def test_workflow_temporaire_utilise_ses_propres_agents(self):
+        agent = {
+            "id": "expert-temp", "nom": "Expert temp", "role": "spécialiste",
+            "mission": "Apporter une expertise", "prompt": config.PROMPTS_DEFAUT["agent"], "actif": True,
+        }
+        workflow = {
+            "id": "temp", "nom": "Workflow temp", "mode": "sequential",
+            "etapes": [{"agent": "expert-temp"}],
+        }
+
+        async def faux_appel(messages, max_tokens=1000, temperature=0.5):
+            return "apport spécial"
+
+        with patch.object(fleet.FLOTTE, "call", new=faux_appel):
+            resultat = asyncio.run(workflows.executer_workflow(
+                "temp", "question", agents_supplementaires=[agent],
+                workflow_supplementaire=workflow,
+            ))
+        self.assertEqual(resultat["resultat"], "apport spécial")
+        self.assertEqual(resultat["steps"][0]["agent"], "Expert temp")
+
     def test_workflow_inconnu_est_refuse(self):
         with self.assertRaises(ValueError):
             asyncio.run(workflows.executer_workflow("inconnu", "texte"))

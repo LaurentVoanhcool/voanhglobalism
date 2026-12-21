@@ -1,0 +1,68 @@
+[
+  {
+    "id": "bbc_world_universel",
+    "nom": "BBC World",
+    "pays": "Royaume-Uni",
+    "langue": "en",
+    "site": "https://www.bbc.com",
+    "flux": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "fiabilite": 5,
+    "priorite": 92,
+    "description": "Actualité internationale BBC, registre universel STAR-IA."
+  },
+  {
+    "id": "ars_technica_universel",
+    "nom": "Ars Technica",
+    "pays": "États-Unis",
+    "langue": "en",
+    "site": "https://arstechnica.com",
+    "flux": "https://feeds.arstechnica.com/arstechnica/index",
+    "fiabilite": 4,
+    "priorite": 84,
+    "description": "Technologie, science et analyse détaillée."
+  },
+  {
+    "id": "techcrunch_universel",
+    "nom": "TechCrunch",
+    "pays": "États-Unis",
+    "langue": "en",
+    "site": "https://techcrunch.com",
+    "flux": "https://techcrunch.com/feed/",
+    "fiabilite": 4,
+    "priorite": 82,
+    "description": "Actualité technologie et startups."
+  },
+  {
+    "id": "lemonde_full_universel",
+    "nom": "Le Monde — Complet",
+    "pays": "France",
+    "langue": "fr",
+    "site": "https://www.lemonde.fr",
+    "flux": "https://www.lemonde.fr/rss/full.xml",
+    "fiabilite": 5,
+    "priorite": 90,
+    "description": "Flux complet du quotidien Le Monde."
+  },
+  {
+    "id": "nature_universel",
+    "nom": "Nature",
+    "pays": "International",
+    "langue": "en",
+    "site": "https://www.nature.com",
+    "flux": "https://www.nature.com/nature.rss",
+    "fiabilite": 5,
+    "priorite": 86,
+    "description": "Actualités et recherches en sciences."
+  },
+  {
+    "id": "the_guardian_universel",
+    "nom": "The Guardian — World",
+    "pays": "Royaume-Uni / Europe",
+    "langue": "en",
+    "site": "https://www.theguardian.com",
+    "flux": "https://www.theguardian.com/world/rss",
+    "fiabilite": 5,
+    "priorite": 91,
+    "description": "Presse internationale britannique, rubrique monde."
+  }
+]

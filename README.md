@@ -32,7 +32,7 @@ Le formulaire demande :
 - agents supplémentaires souhaités ;
 - workflow personnalisé souhaité.
 
-Les réponses sont enregistrées dans `configuration.json` et injectées dans les prompts. Les agents personnalisés sont ajoutés au catalogue ; un workflow personnel peut être créé à partir des agents actifs. L'administrateur peut ensuite modifier tout le catalogue en JSON.
+Les réponses sont enregistrées dans `configuration.json` et injectées dans les prompts. Lorsque des clés Agnes sont disponibles, l'IA génère automatiquement des agents spécialistes et des workflows adaptés à ces réponses ; sans clés, la configuration de base reste utilisable. L'administrateur peut ensuite modifier tout le catalogue en JSON.
 
 ## Agents Agnes et workflows multi-agents
 
@@ -52,6 +52,8 @@ Workflows fournis par défaut :
 Dans l'écran de question, choisir un **agent seul** ou un workflow et cliquer sur **Tester** exécute Agnes avant la validation. Le bouton **Utiliser le résultat** place la synthèse dans le champ de question.
 
 Dans le bloc de réécriture, **Réécrire avec ce workflow** exécute le workflow sur l'ancien article et injecte son apport dans les consignes de réécriture.
+
+Pour chaque nouvelle question, l'IA crée aussi des agents spécialistes temporaires et un workflow dédié. Leur nom et leur rôle sont affichés dans **Le fil de l'IA**. La mission conserve toujours la recherche web multi-sources et la relecture qualité avant la livraison.
 
 ## Administration
 
@@ -76,6 +78,14 @@ Les moteurs sans clé sont DuckDuckGo, Wikipédia FR/EN, Google News RSS, OpenAl
 
 `server/medias.py` utilise SQLite pour mesurer les flux, prioriser les sources, extraire les articles, constituer la base de connaissances et la classer avec l'IA.
 
+La base STAR-IA utilise désormais `medias_universel.db` et `medias_seed_universel.json`, distincts de l'ancienne `medias.db` et du registre DZ-STAR-IA. Le bouton **Importer l'ancienne base** permet de récupérer explicitement les données legacy sans les mélanger automatiquement.
+
+## Annuaire RSS
+
+`server/annuaire.py` recherche des sites via DuckDuckGo avec des requêtes ouvertes sur les flux RSS, détecte les liens RSS/Atom dans les pages, valide le XML et les range par catégorie et sujet. Les flux découverts rejoignent aussi le registre utilisé pour la recherche documentaire.
+
+L'écran **Annuaire RSS** permet de filtrer, découvrir, tester et ajouter manuellement un site/flux. Le formulaire **Ajouter manuellement une connaissance** permet d'enregistrer un article par URL ou avec un texte fourni.
+
 ## Animation et export
 
 Le bouton **ANIMER L'ÉMISSION** ouvre le lecteur. L'émission comporte treize répliques adaptées à la configuration. Le lecteur propose le portrait TikTok 9:16 et le paysage 16:9 ; l'export MP4 utilise ffmpeg.
@@ -87,6 +97,8 @@ STARSHIP.bat                 installateur avec contrôle de date
 server/
   main.py                    routes HTTP, SSE, configuration, missions et export
   config.py                  questionnaire libre, prompts, agents et workflows
+  generation.py              génération IA des catalogues et des agents de question
+  annuaire.py                découverte, validation et classement des flux RSS
   workflows.py               exécution séquentielle et parallèle des agents Agnes
   agents.py                  construction des prompts
   maitre.py                  orchestration des productions
@@ -110,7 +122,13 @@ web/
 | Route | Rôle |
 |---|---|
 | `GET/POST /api/config` | configuration publique et mise à jour du profil |
-| `POST /api/config/questionnaire` | enregistrer le questionnaire complet |
+| `POST /api/config/questionnaire` | enregistrer le questionnaire et générer les agents/workflows IA |
+| `GET /api/annuaire` | annuaire RSS filtrable par catégorie/sujet |
+| `POST /api/annuaire/decouvrir` | découvrir des flux via une recherche web ouverte |
+| `POST /api/annuaire/ajouter` | ajouter manuellement un site/flux |
+| `POST /api/annuaire/{id}/tester` | valider un flux RSS/Atom |
+| `POST /api/connaissances/ajouter` | ajouter manuellement une connaissance |
+| `POST /api/connaissances/importer-legacy` | importer l'ancienne base séparément |
 | `GET /api/admin/config` | configuration admin complète |
 | `POST /api/config/agents` | modifier le catalogue des agents |
 | `POST /api/config/workflows` | modifier les workflows |

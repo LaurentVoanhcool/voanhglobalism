@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import agents, config, fleet, leecher, medias, scenes
+from . import agents, config, fleet, leecher, medias, scenes, workflows
 
 ARCHIVE_DIR = Path.home() / "STARTRECK"
 ARCHIVE = ARCHIVE_DIR / "missions.json"
@@ -158,7 +158,7 @@ async def classer_avec_ia(entries: list[dict]) -> list[dict]:
 
 
 class Mission:
-    def __init__(self, mid: int, question: str, consignes: str = "", ancien_article: str = "", prenom: str = "", apport_agents: str = ""):
+    def __init__(self, mid: int, question: str, consignes: str = "", ancien_article: str = "", prenom: str = "", apport_agents: str = "", generation_question: dict | None = None):
         self.id = mid
         self.question = question
         self.prenom = config.nettoyer_texte(prenom, 40)
@@ -166,9 +166,17 @@ class Mission:
         self.contrat = {"kind": "document", "type": cfg.get("format_prefere") or "article structuré", "formulation": ""}
         self.memoire = self._texte_memoire(consignes, ancien_article)
         self.apport_agents = apport_agents
+        self.generation_question = generation_question or {}
         self.memoire_contexte = config.contexte_prompt(self.prenom)
         if apport_agents:
             self.memoire_contexte += f"\nApport des agents avant la mission :\n{apport_agents}"
+        if self.generation_question.get("workflow"):
+            resume = {
+                "agents": [{"nom": agent.get("nom"), "role": agent.get("role")} for agent in self.generation_question.get("agents", [])],
+                "workflow": self.generation_question["workflow"].get("nom"),
+                "explication": self.generation_question.get("explication", ""),
+            }
+            self.memoire_contexte += "\nAgents spécialisés créés pour cette question :\n" + json.dumps(resume, ensure_ascii=False)
         self.plan: dict = {}
         self.docs: list[dict] = []
         self.sections: list[dict] = []
@@ -525,10 +533,48 @@ class Maitre:
         })
         await self._dialogue(mission, f"L’article « {titre[:70]} » est livré. Il est archivé et son animation est prête.", "F")
 
+    async def _enrichir_avec_agents_question(self, mission: Mission) -> None:
+        generation_question = mission.generation_question
+        if not generation_question:
+            return
+        if generation_question.get("erreur") or not generation_question.get("workflow"):
+            await self._publier(mission, {
+                "type": "generation_question", "erreur": generation_question.get("erreur", ""),
+                "agents": [], "workflow": "agents universels",
+            })
+            return
+        workflow = generation_question["workflow"]
+        await self._publier(mission, {
+            "type": "generation_question",
+            "agents": [agent.get("nom") for agent in generation_question.get("agents", [])],
+            "workflow": workflow.get("nom"), "explication": generation_question.get("explication", ""),
+        })
+        documents = "\n".join(
+            f"- {doc.get('titre', '')} ({doc.get('url', '')}) : {doc.get('texte', '')[:300]}"
+            for doc in mission.docs[:8]
+        ) or "(aucun document)"
+        try:
+            resultat = await workflows.executer_workflow(
+                workflow["id"], f"{mission.question}\n\nSources web réunies :\n{documents}",
+                mode="question", agents_supplementaires=generation_question.get("agents", []),
+                workflow_supplementaire=workflow, bus=self.bus,
+            )
+        except Exception as exc:
+            await self._publier(mission, {
+                "type": "generation_erreur", "texte": str(exc)[:300],
+            })
+            return
+        mission.memoire_contexte += "\nApport des agents spécialisés de la question :\n" + resultat.get("resultat", "")
+        await self._publier(mission, {
+            "type": "agents_question_resultat", "workflow": workflow.get("nom"),
+            "texte": resultat.get("resultat", "")[:1200],
+        })
+
     async def lancer(self, mission: Mission) -> None:
         try:
             await self.planifier(mission)
             await self.rechercher(mission)
+            await self._enrichir_avec_agents_question(mission)
             await self.produire(mission)
             await self.valider(mission)
             await self.illustrer(mission)
