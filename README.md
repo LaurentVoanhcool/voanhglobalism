@@ -1,137 +1,132 @@
-# STAR-IA — votre assistant IA universel et configurable
+# STAR-IA — assistant IA universel, configurable et multi-agents
 
-STAR-IA est une application locale Windows qui transforme une question en **article illustré, sourcé et animé**. Elle utilise les clés API Agnes pour une production réelle : il n'y a **aucun mode démo**.
+STAR-IA est une application locale Windows qui transforme une demande en **contenu illustré, sourcé et animé**. Elle utilise les clés API Agnes pour une production réelle : il n'y a **aucun mode démo**.
 
-Contrairement à sa version initiale centrée sur l'Algérie, STAR-IA est **entièrement configurable** : chaque utilisateur personnalise son assistant lors de l'installation (prénom, pays/contexte, but de l'IA) et peut modifier tous les prompts et phrases depuis l'admin.
+Le système n'impose ni pays, ni culture, ni format. Un questionnaire d'installation complet configure le contexte, le public, les domaines, le ton, les valeurs, les contraintes, les sources, les agents et les workflows.
 
-## Installation Windows en un seul fichier
+## Installation Windows
 
 Télécharge et double-clique **[STARSHIP.bat](STARSHIP.bat)**.
 
 Le script :
 
-1. vérifie curl et tar, fournis avec Windows 10/11 ;
-2. utilise Python 3 ou installe Python 3.12 avec Winget si nécessaire ;
-3. télécharge le code de ce dépôt dans le dossier du `.bat` ;
-4. crée `.venv` et installe FastAPI, Uvicorn, HTTPX et Pydantic **uniquement si absent** ;
-5. installe ffmpeg pour l'export MP4 si possible ;
-6. ouvre **http://127.0.0.1:7891** dans le navigateur.
+1. vérifie curl, tar et Python ;
+2. récupère la date du dernier commit GitHub ;
+3. compare cette date à `.star-ia-commit-date`, enregistré après la dernière installation ;
+4. ne télécharge le code que si une mise à jour est disponible, sauf si le contrôle distant est impossible ;
+5. conserve `.venv`, les clés, les médias et la configuration ;
+6. installe les dépendances Python uniquement si elles sont absentes ;
+7. installe ffmpeg si possible et ouvre **http://127.0.0.1:7891**.
 
-Le serveur reste lié à `127.0.0.1`. Les clés, la configuration et la mémoire sont stockés dans `PROFILE\STARTRECK` et ne sont pas commités.
+Le serveur reste lié à `127.0.0.1`. Les données locales sont stockées dans `PROFILE\STARTRECK`.
 
-## Parcours de configuration
+## Questionnaire d'installation
 
-1. **Clés API Agnes** : colle une ou plusieurs clés, une par ligne, au format `sk-…` ou `label|rpm|sk-…`, puis valide.
-2. **Configuration initiale** : l'utilisateur indique :
-   - son **prénom** ;
-   - son **pays/contexte** (Algérie, France, Monde) ;
-   - le **but de son assistant IA** (ex. : produire des articles de blog sourcés).
-3 . **Question** : le champ multi-lignes reçoit le projet. Pendant la saisie, l'IA propose **3 optimisations de prompt** cliquables sur le côté (sans commentaire vocal). Cliquer sur une suggestion la transforme en question.
-4 . **Production** : l'article est généré avec les prompts adaptés à la configuration.
+Le formulaire demande :
+
+- prénom et nom de l'assistant ;
+- **contexte libre** : pays, culture, entreprise, association ou toute autre situation ;
+- langue, public cible, domaines, ton et format privilégié ;
+- but principal de l'assistant ;
+- valeurs, contraintes et sources à privilégier ;
+- agents supplémentaires souhaités ;
+- workflow personnalisé souhaité.
+
+Les réponses sont enregistrées dans `configuration.json` et injectées dans les prompts. Les agents personnalisés sont ajoutés au catalogue ; un workflow personnel peut être créé à partir des agents actifs. L'administrateur peut ensuite modifier tout le catalogue en JSON.
+
+## Agents Agnes et workflows multi-agents
+
+Les agents sont des **agents logiques exécutés par les modèles Agnes via la flotte API existante** : analyste, rédacteur, vérificateur et éditeur par défaut. Chaque agent reçoit la configuration complète de l'utilisateur.
+
+Un workflow peut être :
+
+- **séquentiel** : chaque agent reçoit les résultats des agents précédents ;
+- **parallèle** : plusieurs agents analysent le même texte et leurs réponses sont regroupées.
+
+Workflows fournis par défaut :
+
+- **Optimiser la question** ;
+- **Rédaction multi-agents** ;
+- **Contrôle qualité croisé**.
+
+Dans l'écran de question, choisir un **agent seul** ou un workflow et cliquer sur **Tester** exécute Agnes avant la validation. Le bouton **Utiliser le résultat** place la synthèse dans le champ de question.
+
+Dans le bloc de réécriture, **Réécrire avec ce workflow** exécute le workflow sur l'ancien article et injecte son apport dans les consignes de réécriture.
 
 ## Administration
 
-Le bouton **Admin** dans la navigation permet de :
+Le bouton **Admin** permet de modifier :
 
-- modifier toutes les **phrases** du système (titres, boutons, messages) ;
-- modifier tous les **prompts IA** (charte éditoriale, prompt maître, expert, comité, éditeur, réécriture, analyse de saisie, émission, données, classement) ;
-- réinitialiser la configuration.
+- les agents Agnes et leurs missions ;
+- les workflows, leurs étapes et leur mode ;
+- les prompts IA ;
+- les phrases de l'interface.
 
-Le bouton **Configuration** permet de modifier le prénom, le pays et le but de l'assistant à tout moment.
+Le bouton **Configuration** permet de rouvrir le questionnaire complet.
 
-## Article et mémoire
+## Production et mémoire
 
-Le serveur réutilise la flotte Agnes, la recherche multi-sources, la relecture et l'archive. Les prompts sont générés dynamiquement depuis la configuration :
+Le serveur utilise la recherche multi-sources, la relecture, les illustrations et l'archive. Les prompts s'adaptent au contexte libre, au domaine, au public, au format et aux contraintes. Aucune référence à un pays n'est imposée.
 
-- la **charte éditoriale** s'adapte au pays et aux valeurs choisies ;
-- les **références culturelles** sont celles du pays configuré ;
-- les **styles d'images** sont adaptés au contexte ;
-- le **plan de secours** est personnalisé.
+La mémoire locale conserve le profil, les observations et les personnalisations. Les graphiques sont construits uniquement à partir de valeurs numériques explicitement présentes dans une source et rattachées à son URL.
 
-La mémoire locale `configuration.json` conserve le profil, les observations et les personnalisation. Le bloc **Enrichir la mémoire** permet d'ajouter des observations injectées dans les prompts suivants.
+## Médias et connaissances
 
-Les graphiques ne reprennent pas les compteurs des moteurs de recherche. Ils sont construits uniquement à partir de valeurs numériques explicitement présentes dans un document source et rattachées à son URL.
+Les moteurs sans clé sont DuckDuckGo, Wikipédia FR/EN, Google News RSS, OpenAlex et Archive.org. `server/medias_seed.json` contient les flux RSS/Atom.
 
-## Médias RSS/Atom et base de connaissances
-
-Les moteurs de recherche existants sont vérifiés **sans clé API** : DuckDuckGo, Wikipédia FR/EN, Google News RSS, OpenAlex et Archive.org. Ils sont complétés par `server/medias_seed.json`, qui contient 19 médias avec leurs flux publics RSS ou Atom.
-
-`server/medias.py` utilise SQLite (`PROFILE\STARTRECK\medias.db`) pour :
-
-- mesurer la disponibilité, le délai et les erreurs de chaque flux ;
-- calculer une priorité globale à partir de la fiabilité éditoriale indicative, de la priorité du média et de la disponibilité ;
-- lire les flux RSS/Atom, filtrer les articles par pertinence et dédupliquer les URL ;
-- extraire le texte public des articles, avec repli sur le résumé du flux si la page est inaccessible ;
-- enregistrer les articles dans une base de connaissances consultable depuis le bouton **Connaissances** ;
-- classer les articles par catégories et tags avec l'IA, sans modifier les faits sources.
+`server/medias.py` utilise SQLite pour mesurer les flux, prioriser les sources, extraire les articles, constituer la base de connaissances et la classer avec l'IA.
 
 ## Animation et export
 
-Le bouton **ANIMER L'ÉMISSION** ouvre le lecteur, avec les palettes configurables. L'émission suit treize répliques générées selon la configuration :
-
-1. résumé de la question par la voix femme ;
-2. implications et genèse par la voix homme ;
-3. première solution ;
-4. mise en place concrète ;
-5. influence du pays dans le monde ;
-6. optimisation dans le pays ;
-7. chanson liée au sujet, sourcée ;
-8. paroles seulement si vérifiables, sinon explication ;
-9. penseur lié au sujet, sourcé ;
-10. femme de la résistance, sans citation inventée ;
-11. conclusion adressée à l'utilisateur ;
-12. invitation à approfondir ;
-13. question importante à poser à l'IA.
-
-Le lecteur propose le **portrait TikTok 9:16** et le **paysage 16:9**. L'export MP4 utilise ffmpeg.
+Le bouton **ANIMER L'ÉMISSION** ouvre le lecteur. L'émission comporte treize répliques adaptées à la configuration. Le lecteur propose le portrait TikTok 9:16 et le paysage 16:9 ; l'export MP4 utilise ffmpeg.
 
 ## Architecture
 
 ```
-STARSHIP.bat                 installateur et lanceur Windows
+STARSHIP.bat                 installateur avec contrôle de date
 server/
-  main.py                    routes HTTP, SSE, configuration, missions, export
-  config.py                  configuration universelle (pays, prompts, phrases)
-  agents.py                  prompts générés dynamiquement
-  maitre.py                  orchestration, 10 images, 13 répliques, archive
-  memoire.py                 compatibilité avec l'ancien système
-  medias.py                  SQLite, flux RSS/Atom, extraction et connaissances
-  medias_seed.json           registre des médias et de leurs flux publics
-  fleet.py                   clés Agnes, quotas, quarantaine, images
+  main.py                    routes HTTP, SSE, configuration, missions et export
+  config.py                  questionnaire libre, prompts, agents et workflows
+  workflows.py               exécution séquentielle et parallèle des agents Agnes
+  agents.py                  construction des prompts
+  maitre.py                  orchestration des productions
+  memoire.py                 compatibilité avec l'ancien stockage
+  medias.py                  SQLite, flux RSS/Atom et connaissances
+  medias_seed.json           registre des médias
+  fleet.py                   clés Agnes, quotas et images
   leecher.py                 recherche multi-sources
-  scenes.py                  décors SVG animés, palettes
-  rendu.py                   export MP4 portrait/paysage
+  scenes.py                  décors SVG animés
+  rendu.py                   export MP4
 web/
-  index.html                 cadres : clés, config, question, mission, admin…
+  index.html                 questionnaire, question, mission et administration
   hud.css                    interface responsive
-  hud.js                     voix, suggestions de prompt, SSE, article, export
-  assets/                    drapeau, GIF et motif avec licences
-  vendor/chart.umd.min.js    Chart.js vendu localement
+  hud.js                     configuration, workflows, SSE et lecteur
+  assets/                    visuels et licences
+  vendor/chart.umd.min.js    Chart.js local
 ```
 
 ## API principales
 
 | Route | Rôle |
 |---|---|
-| `GET /api/config` | lire la configuration publique |
-| `GET /api/admin/config` | lire la configuration admin complète |
-| `POST /api/config/profil` | mettre à jour le profil (prénom, pays, but) |
+| `GET/POST /api/config` | configuration publique et mise à jour du profil |
+| `POST /api/config/questionnaire` | enregistrer le questionnaire complet |
+| `GET /api/admin/config` | configuration admin complète |
+| `POST /api/config/agents` | modifier le catalogue des agents |
+| `POST /api/config/workflows` | modifier les workflows |
+| `GET /api/agents` | agents actifs |
+| `POST /api/agents/executer` | exécuter un agent seul |
+| `GET /api/workflows` | workflows disponibles |
+| `POST /api/workflows/executer` | exécuter un workflow sur un texte |
 | `POST /api/config/phrase` | modifier une phrase |
 | `POST /api/config/prompt` | modifier un prompt |
 | `POST /api/config/reset` | réinitialiser la configuration |
 | `POST /api/cles` | enregistrer les clés Agnes |
-| `POST /api/brouillon/analyser` | obtenir 3 suggestions de prompt |
-| `POST /api/memoire` | ajouter une observation à la mémoire |
-| `GET /api/medias` | registre, scores et disponibilité des médias |
-| `POST /api/medias/tester` | revalider les flux RSS/Atom |
-| `GET /api/connaissances` | rechercher/filtrer la base de connaissances |
-| `POST /api/connaissances/classer` | classer les articles avec l'IA |
-| `POST /api/mission` | `{ "question": "…", "prenom": "…" }` |
-| `GET /api/events` | flux SSE de production et de voix |
-| `GET /api/mission/{id}` | état, article, images, données et manifest |
-| `POST /api/mission/{id}/export` | `{ "format": "portrait\|paysage" }` |
-| `GET /api/mission/{id}/film` | télécharger le MP4 rendu |
-| `GET /api/historique` | archive locale des missions |
+| `POST /api/brouillon/analyser` | obtenir des suggestions de prompt |
+| `POST /api/mission` | lancer une production, avec `workflow_id` optionnel |
+| `POST /api/mission/{id}/reecrire` | réécrire avec consignes et `workflow_id` optionnel |
+| `GET /api/events` | flux SSE |
+| `GET /api/historique` | archive locale |
 
 ## Vérifications
 
@@ -141,8 +136,8 @@ python -m py_compile server/*.py
 node --check web/hud.js
 ```
 
-Le thème **nuit** propose un habillage futuriste à grille et liserés ; le thème clair conserve l'écran d'accueil blanc.
+Les tests du moteur multi-agents simulent les appels Agnes et ne consomment aucune clé API.
 
 ## Visuels et licences
 
-Les licences sont détaillées dans [web/assets/LICENCES.md](web/assets/LICENCES.md). Aucune ressource visuelle n'est obligatoirement chargée depuis un CDN : l'interface fonctionne hors ligne après installation.
+Les licences sont détaillées dans [web/assets/LICENCES.md](web/assets/LICENCES.md). L'interface peut fonctionner hors ligne après installation.

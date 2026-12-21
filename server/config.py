@@ -1,7 +1,7 @@
-"""Configuration universelle du STAR-IA : pays, valeurs, prompts et phrases
-personnalisables par l'utilisateur lors de l'installation."""
+"""Configuration libre du STAR-IA et catalogue d'agents/workflows Agnes."""
 from __future__ import annotations
 
+import copy
 import json
 import re
 from datetime import datetime, timezone
@@ -10,95 +10,73 @@ from pathlib import Path
 DOSSIER = Path.home() / "STARTRECK"
 FICHIER = DOSSIER / "configuration.json"
 
-# Valeurs universelles par défaut (adaptables)
-VALEURS_DEFAUT = [
-    "paix",
-    "humanisme",
-    "liberté",
-    "dignité",
-    "solidarité",
-    "savoir",
-    "culture",
-    "résistance",
-]
+VALEURS_DEFAUT = ["clarté", "rigueur", "utilité", "respect", "indépendance"]
 
-# Pays avec leurs médias par défaut
 PAYS_DEFAUT = {
     "algerie": {
-        "nom": "Algérie",
-        "adjectif": "algérien",
-        "gentille": "algérienne",
-        "drapeau": "drapeau-algerie.svg",
-        "devise": "Vive l'Algérie !",
-        "medias": ["tsa_algerie", "liberte_algerie", "el_watan", "aps",
-                   "el_moudjahid", "courrier_algerie"],
+        "nom": "Algérie", "adjectif": "algérien", "gentille": "algérienne",
+        "drapeau": "drapeau-algerie.svg", "devise": "Vive l'Algérie !",
+        "medias": ["tsa_algerie", "liberte_algerie", "el_watan", "aps", "el_moudjahid", "courrier_algerie"],
     },
     "france": {
-        "nom": "France",
-        "adjectif": "français",
-        "gentille": "française",
-        "drapeau": None,
-        "devise": "Vive la France !",
+        "nom": "France", "adjectif": "français", "gentille": "française",
+        "drapeau": None, "devise": "Vive la France !",
         "medias": ["le_monde", "franceinfo", "le_figaro", "liberation"],
     },
     "monde": {
-        "nom": "le monde",
-        "adjectif": "international",
-        "gentille": "internationale",
-        "drapeau": None,
-        "devise": "Vive le monde !",
+        "nom": "le monde", "adjectif": "international", "gentille": "internationale",
+        "drapeau": None, "devise": "Vive le monde !",
         "medias": ["the_guardian", "rfi", "euronews_fr", "courrier_international_dz"],
     },
 }
 
-# Phrases par défaut personnalisables
 PHRASES_DEFAUT = {
     "accueil_titre": "Bienvenue dans votre STAR-IA",
     "accueil_sous_titre": "Votre assistant IA personnel et configurable",
-    "bouton_article": "CRÉER MON ARTICLE",
+    "bouton_article": "CRÉER MON CONTENU",
     "bouton_animer": "ANIMER L'ÉMISSION",
     "memoire_titre": "Enrichir la mémoire",
     "question_placeholder": "Écris ta demande exacte…",
     "analyse_titre": "SUGGESTIONS DE PROMPT",
     "loading_texte": "Chargement…",
+    "agents_titre": "AGENTS & WORKFLOWS AGNES",
 }
 
-# Prompts par défaut (gabarits avec variables)
 PROMPTS_DEFAUT = {
-    "charte": """Charte éditoriale STAR-IA :
-- écrire en {langue} clair, intelligent et chaleureux, avec une vision {pays} ;
-- défendre la paix, l’humanisme, la liberté, la dignité et la solidarité ;
-- condamner le racisme, l’islamophobie, le colonialisme et toutes les formes de domination ;
-- faire dialoguer la culture {pays} : littérature, chanson, cinéma, pensée, résistance et vie quotidienne ;
-- ne jamais transformer cette charte en slogan creux : chaque référence doit être pertinente et vérifiable ;
-- ne jamais inventer une citation, des paroles de chanson, une donnée chiffrée ou le titre d’un expert.""",
+    "charte": """Charte STAR-IA :
+- répondre en {langue}, avec un ton {ton} ;
+- adapter le contenu à {public} et au domaine {domaine} ;
+- tenir compte du contexte libre : {contexte} ;
+-but de la demande : {but_llm} ;
+- format privilégié : {format_prefere} ;
+- valeurs : {valeurs} ;
+- contraintes : {contraintes} ;
+- sources privilégiées : {sources_privilegiees} ;
+- ne jamais inventer une citation, une donnée chiffrée, une source ou le titre d'un expert ;
+- signaler clairement toute information non vérifiable.""",
 
-    "maitre": """Tu es le MAÎTRE DE FLOTTE du STAR-IA. Tu prépares un article {adjectif} pour {prenom}.
+    "maitre": """Tu es le MAÎTRE DE FLOTTE du STAR-IA. Tu prépares {format_prefere} pour {prenom}.
 
 Demande exacte : « {question} »
 LIVRABLE VERROUILLÉ : {contrat}.
 
 {charte}
 
-Mémoire locale enrichie avec l'utilisateur :
+Contexte et mémoire :
 {memoire}
 
-Le plan doit découper la réponse exacte de l'utilisateur en 3 à 5 sections publiables.
-Recrute des angles d'experts {adjectifs} réels et identifiables, ou des figures culturelles {adjectives} clairement présentées comme telles.
-Ne présente jamais une personne comme experte sans source vérifiable.
-L'article devra être long mais lisible, avec des références multiples à la culture {pays} et des graphiques uniquement si des données réelles et sourcées sont disponibles.
-
+Décompose la demande en 3 à 5 sections utiles, sans imposer de sujet, de pays ou de culture.
 Réponds UNIQUEMENT en JSON brut :
-{{"maitre": "rôle du maître", "type_contenu": "article {adjectif}", "public": "lecteur {langue}", "strategie": "1 phrase", "agents": [{{"nom": "…", "domaine": "…", "angle": "…"}}], "plan": [{{"n": 1, "titre": "…", "agent": "…", "angle": "…"}}]}}""",
+{{"maitre": "rôle du maître", "type_contenu": "{format_prefere}", "public": "{public}", "strategie": "1 phrase", "agents": [{{"nom": "…", "domaine": "…", "angle": "…"}}], "plan": [{{"n": 1, "titre": "…", "agent": "…", "angle": "…"}}]}}""",
 
-    "expert": """Tu es {nom}, angle {domaine}. Tu écris une section de l'article STAR-IA pour {prenom}.
+    "expert": """Tu es {nom}, angle {domaine}. Tu écris une section de {format_prefere} pour {prenom}.
 
 Demande : « {question} »
 LIVRABLE VERROUILLÉ : {contrat} — ta section est un morceau de cette réponse exacte.
 
 {charte}
 
-Documents de recherche à utiliser comme sources :
+Documents de recherche :
 {docs}
 
 Sections déjà écrites :
@@ -108,15 +86,15 @@ Mémoire :
 {memoire}
 {memoire_contexte}
 Ta section n°{n} — « {titre} » (angle : {angle_section}).
-Écris au moins {min_mots} mots, avec une prose simple, précise et agréable à lire.
-Cite les sources présentes dans les documents. Si une référence {pays}, une citation ou une donnée n'est pas vérifiable, dis-le clairement au lieu de l'inventer.
+Écris au moins {min_mots} mots, avec une prose simple, précise et agréable.
+Cite uniquement les sources présentes dans les documents et signale toute limite.
 Texte seul, sans titre ni signature.""",
 
     "critique": """Tu es le COMITÉ DE LECTURE DU STAR-IA. Note cette section de 0 à 10 pour :
 - sa réponse exacte à la demande ;
-- sa vision {pays} et sa charte humaniste ;
+- son adéquation avec le contexte, le public et le format ;
 - sa précision factuelle et la traçabilité des sources ;
-- sa lisibilité et son format (livrable attendu : {contrat}).
+- sa lisibilité (livrable attendu : {contrat}).
 
 Section « {titre} » :
 ---
@@ -135,11 +113,11 @@ CONTENU — ta seule source de vérité :
 {sections}
 ---
 Écris un titre, un chapo direct de 2 à 3 phrases et une conclusion utile.
-Ne raconte pas le processus du comité. Ne rajoute aucune donnée ou citation absente du contenu.
+Ne rajoute aucune donnée ou citation absente du contenu.
 Réponds UNIQUEMENT en JSON brut :
 {{"titre": "…", "chapo": "…", "conclusion": "…"}}""",
 
-    "reecriture": """Tu es {domaine}, contributeur du STAR-IA. Le comité a noté ta section « {titre} » sous le seuil et demande une réécriture.
+    "reecriture": """Tu es {domaine}, contributeur du STAR-IA. Le comité demande une réécriture de « {titre} ».
 LIVRABLE VERROUILLÉ : {contrat}.
 
 {charte}
@@ -153,82 +131,148 @@ Réécris la section complète avec au moins {min_mots} mots.
 Garde uniquement les faits et citations vérifiables ; signale toute limite des sources.
 Texte seul, sans titre ni signature.""",
 
-    "analyse_saisie": """Tu es l'assistant IA de {prenom} pendant qu'il écrit sa question.
-Brouillon en cours : « {brouillon} »
+    "analyse_saisie": """Tu es l'assistant IA de {prenom} pendant qu'il écrit sa demande.
+Brouillon : « {brouillon} »
 
 {memoire}
 
-Analyse le brouillon et propose 3 optimisations de prompt utiles et concretas.
+Propose 3 optimisations concrètes du brouillon, sans inventer de fait.
 Réponds UNIQUEMENT en JSON brut :
-{{"suggestions": ["optimisation de prompt 1", "optimisation de prompt 2", "optimisation de prompt 3"]}}
-Si le brouillon est trop court, réponds avec un tableau vide "suggestions": []""",
+{{"suggestions": ["optimisation 1", "optimisation 2", "optimisation 3"]}}
+Si le brouillon est trop court, réponds {{"suggestions": []}}.""",
 
-    "emission": """Tu écris l'émission animée STAR-IA pour {prenom}.
+    "emission": """Tu écris une émission animée STAR-IA pour {prenom}.
 Question : « {question} »
 Article produit :
 {article}
 
-Documents et références disponibles :
+Documents :
 {documents}
 
 {memoire}
 
 {charte}
 
-Produis exactement 13 répliques dans cet ordre :
-1. voix femme : résumé intelligent de la question ;
-2. voix homme : implications cruciales et genèse du sujet dans la tradition {pays} ;
+Produis exactement 13 répliques courtes et alternées :
+1. voix femme : résumé de la question ;
+2. voix homme : implications et genèse du sujet ;
 3. voix femme : première solution ;
 4. voix homme : mise en place concrète ;
-5. voix femme : influence possible de {pays} dans le monde ;
-6. voix homme : optimisation en {pays} ;
-7. voix femme : chanson {adjectif} liée au sujet, avec source vérifiable ;
-8. voix homme : paroles ou extrait uniquement si la source est vérifiable, sinon explication de la chanson ;
-9. voix femme : penseur {adjectif} lié au sujet, avec source vérifiable ;
-10. voix homme : réponse d'une femme de la résistance {pays} liée au sujet, sans citation inventée ;
-11. voix femme : conclusion adressée à {prenom}, appel à agir pour {pays}, le monde et l'humanité ;
-12. voix homme : bénir l'utilisateur et l'inviter à approfondir ;
-13. voix femme : la question importante qu'il devra poser à l'IA pour aller plus loin.
+5. voix femme : portée dans le monde ;
+6. voix homme : optimisation dans le contexte de l'utilisateur ;
+7. voix femme : référence culturelle ou artistique pertinente, si vérifiable ;
+8. voix homme : citation ou explication, sans invention ;
+9. voix femme : penseur ou expert pertinent, si vérifiable ;
+10. voix homme : point de vigilance ou contrepoint ;
+11. voix femme : conclusion adressée à {prenom} ;
+12. voix homme : invitation à approfondir ;
+13. voix femme : question importante à poser à l'IA.
 
 Réponds UNIQUEMENT en JSON brut :
-{{"repliques": [{{"voix": "F", "texte": "…"}}, {{"voix": "H", "texte": "…"}}]}}
-Chaque texte doit être court pour la voix. N'invente jamais une citation ou des paroles.""",
+{{"repliques": [{{"voix": "F", "texte": "…"}}, {{"voix": "H", "texte": "…"}}]}}""",
 
-    "donnees": """Extrais du sujet « {question} » uniquement des données chiffrées réellement présentes dans les documents fournis.
+    "donnees": """Extrais du sujet « {question} » uniquement des données chiffrées réellement présentes dans les documents.
 Documents :
 {documents}
 
 Réponds UNIQUEMENT en JSON brut :
-{{"donnees": [{{"indicateur": "nom de l'indicateur", "valeur": 42, "unite": "unité", "annee": 2020, "source_url": "URL exacte d'un document fourni", "contexte": "phrase courte"}}]}}
+{{"donnees": [{{"indicateur": "nom", "valeur": 42, "unite": "unité", "annee": 2020, "source_url": "URL exacte", "contexte": "phrase courte"}}]}}
 Si aucune donnée numérique n'est explicitement présente, réponds {{"donnees": []}}. N'invente aucun nombre.""",
 
-    "classement": """Tu ranges une base de connaissances journalistiques sans changer les faits.
-Articles à classer :
+    "classement": """Tu ranges une base de connaissances sans changer les faits.
+Articles :
 {entries}
 
-Pour chaque article, donne une catégorie courte en {langue} (par exemple Histoire {pays}, Paix et société, Culture, Géopolitique, Économie, Résistances, Diaspora) et jusqu'à quatre tags pertinents.
+Pour chaque article, donne une catégorie courte en {langue} et jusqu'à quatre tags.
 Réponds UNIQUEMENT en JSON brut :
-{{"classes": [{{"url": "URL exacte de l'article", "categorie": "catégorie", "tags": ["tag"]}}]}}
-Ne classe que les URL fournis et n'invente aucune information.""",
+{{"classes": [{{"url": "URL exacte", "categorie": "catégorie", "tags": ["tag"]}}]}}
+Ne classe que les URL fournis.""",
+
+    "agent": """Tu es {nom}, agent Agnes du STAR-IA. Role : {role}. Mission : {mission}.
+
+Configuration de l'utilisateur :
+{contexte_configuration}
+
+Mode d'utilisation : {mode}.
+Demande ou texte à traiter :
+---
+{texte}
+---
+Consignes complémentaires :
+{consignes}
+
+Résultats des agents précédents :
+{historique}
+
+Applique ta mission avec le ton {ton}, en {langue}, pour {public}.
+Ne invente aucune source, citation ou donnée. Réponds directement avec ton apport exploitable.""",
 }
 
-# Styles d'images par défaut
 STYLES_DEFAUT = [
-    "{adjectif_cap} editorial illustration, white and green geometry, red accents, warm Mediterranean light",
-    "{adjectif_cap} contemporary artistic documentary style, kasbah textures, atlas landscapes, elegant composition",
-    "{adjectif_cap} graphic art inspired by geometric motifs, green white and red palette, no text",
-    "Contemporary {pays} portrait and landscape illustration, respectful clothing, natural light",
-    "{adjectif_cap} cultural magazine illustration, intricate geometric patterns, hopeful humanist tone",
+    "editorial illustration, clean geometry, warm natural light, no text",
+    "contemporary documentary illustration, textured background, elegant composition, no text",
+    "minimal graphic art, geometric motifs, respectful people, no text",
+    "contemporary portrait and landscape illustration, natural light, no text",
+    "cultural magazine illustration, intricate patterns, hopeful tone, no text",
 ]
 
-# Plan de secours par défaut
 PLAN_SECOURS_DEFAUT = [
-    ("Le diagnostic {pays} : la situation et les faits sourcés", "Analyste"),
-    ("La vision {pays} : paix, dignité et liberté", "Médiateur"),
-    ("Les références culturelles {adjectives}", "Mémorialiste"),
+    ("Le diagnostic : la situation et les faits sourcés", "Analyste"),
+    ("La vision : besoins, contraintes et possibilités", "Médiateur"),
+    ("Les références et experts vérifiables", "Mémorialiste"),
     ("Les actions concrètes et leurs limites", "Stratège"),
     ("Les questions à approfondir avec des sources", "Analyste"),
 ]
+
+AGENTS_DEFAUT = [
+    {
+        "id": "analyste", "nom": "Analyste", "role": "analyse et structuration",
+        "mission": "Clarifier la demande, identifier les besoins, les risques et les questions manquantes.",
+        "prompt": PROMPTS_DEFAUT["agent"], "actif": True,
+    },
+    {
+        "id": "redacteur", "nom": "Rédacteur", "role": "rédaction",
+        "mission": "Produire une réponse claire, complète et adaptée au format demandé.",
+        "prompt": PROMPTS_DEFAUT["agent"], "actif": True,
+    },
+    {
+        "id": "verificateur", "nom": "Vérificateur", "role": "vérification",
+        "mission": "Repérer les affirmations non sourcées, les contradictions et les informations manquantes.",
+        "prompt": PROMPTS_DEFAUT["agent"], "actif": True,
+    },
+    {
+        "id": "editeur", "nom": "Éditeur", "role": "synthèse",
+        "mission": "Synthetiser les apports des agents en une réponse finale concise et actionnable.",
+        "prompt": PROMPTS_DEFAUT["agent"], "actif": True,
+    },
+]
+
+WORKFLOWS_DEFAUT = [
+    {
+        "id": "optimiser_question", "nom": "Optimiser la question",
+        "description": "Analyse, reformulation et vérification avant de lancer la production.",
+        "mode": "sequential", "usage": ["question"],
+        "etapes": [{"agent": "analyste"}, {"agent": "verificateur"}, {"agent": "redacteur"}],
+    },
+    {
+        "id": "redaction_multi_agents", "nom": "Rédaction multi-agents",
+        "description": "Production puis contrôle qualité et synthèse finale.",
+        "mode": "sequential", "usage": ["article", "reecriture"],
+        "etapes": [{"agent": "analyste"}, {"agent": "redacteur"}, {"agent": "verificateur"}, {"agent": "editeur"}],
+    },
+    {
+        "id": "controle_qualite", "nom": "Contrôle qualité croisé",
+        "description": "Deux regards complémentaires sur la demande ou l'article.",
+        "mode": "parallel", "usage": ["question", "reecriture"],
+        "etapes": [{"agent": "verificateur"}, {"agent": "analyste"}],
+    },
+]
+
+CHAMPS_LIBRES = (
+    "prenom", "nom_assistant", "contexte", "langue", "but_llm", "public_cible",
+    "domaine", "ton", "format_prefere", "contraintes", "sources_privilegiees",
+    "agents_souhaites", "workflows_souhaites", "valeurs",
+)
 
 
 def date_utc() -> str:
@@ -236,30 +280,104 @@ def date_utc() -> str:
 
 
 def nettoyer_texte(texte: str, max_len: int = 500) -> str:
-    """Nettoie un texte utilisateur."""
-    nettoye = re.sub(r"[\x00-\x1f\x7f]", "", texte or "")
+    nettoye = re.sub(r"[\x00-\x1f\x7f]", "", str(texte or ""))
     nettoye = re.sub(r"\s+", " ", nettoye).strip()
     return nettoye[:max_len]
 
 
+def normaliser_liste(valeur) -> list[str]:
+    if isinstance(valeur, str):
+        valeur = re.split(r"[,;\n]", valeur)
+    if not isinstance(valeur, (list, tuple)):
+        return []
+    return [nettoyer_texte(str(item), 120) for item in valeur if nettoyer_texte(str(item), 120)]
+
+
+def slug(texte: str) -> str:
+    valeur = re.sub(r"[^a-z0-9]+", "-", str(texte or "").lower()).strip("-")
+    return valeur or "agent-personnalise"
+
+
+def agent_personnalise(nom: str, index: int = 0) -> dict:
+    nom_propre = nettoyer_texte(nom, 80) or f"Agent {index + 1}"
+    return {
+        "id": f"{slug(nom_propre)}-{index}", "nom": nom_propre,
+        "role": "spécialiste personnalisé",
+        "mission": f"Apporter une expertise {nom_propre} à la demande de l'utilisateur.",
+        "prompt": PROMPTS_DEFAUT["agent"], "actif": True, "personnalise": True,
+    }
+
+
+def valider_agents(items) -> list[dict]:
+    if not isinstance(items, list):
+        raise ValueError("Les agents doivent être une liste.")
+    resultat = []
+    ids = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        nom = nettoyer_texte(item.get("nom") or item.get("id") or f"Agent {index + 1}", 80)
+        identifiant = slug(item.get("id") or nom)
+        if identifiant in ids:
+            identifiant = f"{identifiant}-{index}"
+        ids.add(identifiant)
+        resultat.append({
+            "id": identifiant, "nom": nom,
+            "role": nettoyer_texte(item.get("role") or "assistant", 160),
+            "mission": nettoyer_texte(item.get("mission") or item.get("description") or nom, 1000),
+            "prompt": str(item.get("prompt") or PROMPTS_DEFAUT["agent"])[:5000],
+            "actif": bool(item.get("actif", True)),
+            "personnalise": bool(item.get("personnalise", False)),
+        })
+    return resultat
+
+
+def valider_workflows(items) -> list[dict]:
+    if not isinstance(items, list):
+        raise ValueError("Les workflows doivent être une liste.")
+    resultat = []
+    ids = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        nom = nettoyer_texte(item.get("nom") or item.get("id") or f"Workflow {index + 1}", 100)
+        identifiant = slug(item.get("id") or nom)
+        if identifiant in ids:
+            identifiant = f"{identifiant}-{index}"
+        ids.add(identifiant)
+        etapes = item.get("etapes") or []
+        if not isinstance(etapes, list):
+            etapes = []
+        nettoyes = []
+        for etape in etapes:
+            if isinstance(etape, str):
+                nettoyes.append({"agent": slug(etape)})
+            elif isinstance(etape, dict) and etape.get("agent"):
+                nettoyes.append({"agent": slug(str(etape["agent"]))})
+        resultat.append({
+            "id": identifiant, "nom": nom,
+            "description": nettoyer_texte(item.get("description") or nom, 500),
+            "mode": "parallel" if item.get("mode") == "parallel" else "sequential",
+            "usage": normaliser_liste(item.get("usage") or ["question", "reecriture"]),
+            "etapes": nettoyes, "personnalise": bool(item.get("personnalise", False)),
+        })
+    return resultat
+
+
 def valeur_defaut() -> dict:
     return {
-        "prenom": "",
-        "pays_cle": "algerie",
-        "pays_nom": "Algérie",
-        "pays_adjectif": "algérien",
-        "pays_adjectif_cap": "Algerian",
-        "pays_gentille": "algérienne",
-        "langue": "fr",
-        "but_llm": "produire des articles illustrés et sourcés",
-        "valeurs": VALEURS_DEFAUT.copy(),
-        "charte_personnalisee": "",
-        "phrases": PHRASES_DEFAUT.copy(),
-        "prompts": PROMPTS_DEFAUT.copy(),
-        "styles_images": STYLES_DEFAUT.copy(),
+        "prenom": "", "nom_assistant": "STAR-IA", "contexte": "",
+        "pays_cle": "personnalise", "pays_nom": "", "pays_adjectif": "personnalisé",
+        "pays_adjectif_cap": "Personnalized", "pays_gentille": "personnalisée",
+        "langue": "fr", "but_llm": "", "public_cible": "", "domaine": "",
+        "ton": "clair, précis et bienveillant", "format_prefere": "article structuré",
+        "valeurs": VALEURS_DEFAUT.copy(), "contraintes": "", "sources_privilegiees": "",
+        "agents_souhaites": "", "workflows_souhaites": "",
+        "charte_personnalisee": "", "phrases": PHRASES_DEFAUT.copy(),
+        "prompts": PROMPTS_DEFAUT.copy(), "styles_images": STYLES_DEFAUT.copy(),
         "plan_secours": PLAN_SECOURS_DEFAUT.copy(),
-        "observations": [],
-        "config_complete": False,
+        "agents": copy.deepcopy(AGENTS_DEFAUT), "workflows": copy.deepcopy(WORKFLOWS_DEFAUT),
+        "observations": [], "config_complete": False, "questionnaire_complete": False,
         "mis_a_jour": date_utc(),
     }
 
@@ -270,20 +388,20 @@ def charger() -> dict:
         if not isinstance(data, dict):
             return valeur_defaut()
         base = valeur_defaut()
-        # Fusion shallow pour les champs simples
-        for k in ["prenom", "pays_cle", "pays_nom", "pays_adjectif",
-                  "pays_adjectif_cap", "pays_gentille", "langue", "but_llm",
-                  "charte_personnalisee", "config_complete"]:
-            if k in data:
-                base[k] = data[k]
-        # Fusion pour les dictionnaires
-        for k in ["phrases", "prompts"]:
-            if k in data and isinstance(data[k], dict):
-                base[k].update(data[k])
-        # Fusion pour les listes
-        for k in ["valeurs", "styles_images", "plan_secours", "observations"]:
-            if k in data and isinstance(data[k], list) and data[k]:
-                base[k] = data[k]
+        for key in (*CHAMPS_LIBRES, "pays_cle", "pays_nom", "pays_adjectif",
+                    "pays_adjectif_cap", "pays_gentille", "charte_personnalisee",
+                    "config_complete", "questionnaire_complete"):
+            if key in data:
+                base[key] = data[key]
+        for key in ("phrases", "prompts"):
+            if isinstance(data.get(key), dict):
+                base[key].update(data[key])
+        for key in ("valeurs", "styles_images", "plan_secours", "observations"):
+            if isinstance(data.get(key), list) and data[key]:
+                base[key] = data[key]
+        for key in ("agents", "workflows"):
+            if isinstance(data.get(key), list):
+                base[key] = data[key]
         return base
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return valeur_defaut()
@@ -296,23 +414,97 @@ def sauver(data: dict) -> dict:
     return data
 
 
-def mettre_a_jour_profil(prenom: str = "", pays_cle: str = "",
-                         but_llm: str = "", langue: str = "fr") -> dict:
+def appliquer_preset_legacy(data: dict, pays_cle: str) -> None:
+    if pays_cle not in PAYS_DEFAUT:
+        return
+    preset = PAYS_DEFAUT[pays_cle]
+    data["pays_cle"] = pays_cle
+    data["pays_nom"] = preset["nom"]
+    data["pays_adjectif"] = preset["adjectif"]
+    data["pays_adjectif_cap"] = preset["adjectif"].capitalize()
+    data["pays_gentille"] = preset["gentille"]
+    if not data.get("contexte"):
+        data["contexte"] = preset["nom"]
+
+
+def mettre_a_jour_profil(prenom: str | None = None, pays_cle: str | None = None,
+                         but_llm: str | None = None, langue: str | None = None,
+                         **champs) -> dict:
     data = charger()
-    if prenom:
+    contexte_explicite = champs.get("contexte") is not None
+    if prenom is not None:
         data["prenom"] = nettoyer_texte(prenom, 40)
-    if but_llm:
-        data["but_llm"] = nettoyer_texte(but_llm, 500)
-    if langue:
-        data["langue"] = nettoyer_texte(langue, 10)
-    if pays_cle and pays_cle in PAYS_DEFAUT:
-        pays = PAYS_DEFAUT[pays_cle]
-        data["pays_cle"] = pays_cle
-        data["pays_nom"] = pays["nom"]
-        data["pays_adjectif"] = pays["adjectif"]
-        data["pays_adjectif_cap"] = pays["adjectif"].capitalize()
-        data["pays_gentille"] = pays["gentille"]
-    data["config_complete"] = bool(data["prenom"] and data["but_llm"])
+    if but_llm is not None:
+        data["but_llm"] = nettoyer_texte(but_llm, 1000)
+    if langue is not None:
+        data["langue"] = nettoyer_texte(langue, 30) or "fr"
+    if pays_cle:
+        appliquer_preset_legacy(data, pays_cle)
+    for key, value in champs.items():
+        if key not in CHAMPS_LIBRES or value is None:
+            continue
+        if key == "valeurs":
+            data[key] = normaliser_liste(value) or data[key]
+        else:
+            data[key] = nettoyer_texte(str(value), 2000 if key in {"but_llm", "contraintes"} else 500)
+    if contexte_explicite and data.get("contexte"):
+        data["pays_cle"] = "personnalise"
+        data["pays_nom"] = data["contexte"]
+    data["config_complete"] = bool(data.get("prenom") and data.get("but_llm"))
+    return sauver(data)
+
+
+def appliquer_questionnaire(reponses: dict) -> dict:
+    if not isinstance(reponses, dict):
+        raise ValueError("Le questionnaire doit être un objet.")
+    data = charger()
+    contexte_fourni = "contexte" in reponses
+    for key in CHAMPS_LIBRES:
+        if key not in reponses:
+            continue
+        value = reponses[key]
+        data[key] = normaliser_liste(value) if key == "valeurs" else nettoyer_texte(str(value), 2000 if key in {"but_llm", "contraintes"} else 500)
+    if data.get("valeurs") is None:
+        data["valeurs"] = VALEURS_DEFAUT.copy()
+    if reponses.get("pays_cle"):
+        appliquer_preset_legacy(data, str(reponses["pays_cle"]))
+    if contexte_fourni and data.get("contexte"):
+        data["pays_cle"] = "personnalise"
+        data["pays_nom"] = data["contexte"]
+    if isinstance(reponses.get("agents"), list):
+        data["agents"] = valider_agents(reponses["agents"])
+    else:
+        data["agents"] = [agent for agent in data.get("agents", []) if not agent.get("personnalise", False)]
+        if data.get("agents_souhaites"):
+            data["agents"].extend(
+                agent_personnalise(nom, i)
+                for i, nom in enumerate(normaliser_liste(data["agents_souhaites"]))
+            )
+    if isinstance(reponses.get("workflows"), list):
+        data["workflows"] = valider_workflows(reponses["workflows"])
+    else:
+        data["workflows"] = [workflow for workflow in data.get("workflows", []) if not workflow.get("personnalise", False)]
+        if data.get("workflows_souhaites"):
+            ids = [agent["id"] for agent in data.get("agents", []) if agent.get("actif", True)]
+            data["workflows"].append({
+                "id": "workflow-personnalise", "nom": nettoyer_texte(data["workflows_souhaites"], 100) or "Workflow personnel",
+                "description": "Workflow créé depuis le questionnaire de l'utilisateur.",
+                "mode": "sequential", "usage": ["question", "article", "reecriture"],
+                "etapes": [{"agent": identifiant} for identifiant in ids], "personnalise": True,
+            })
+    data["questionnaire_complete"] = True
+    data["config_complete"] = bool(data.get("prenom") and data.get("but_llm"))
+    return sauver(data)
+
+
+def mettre_a_jour_liste(cle: str, items) -> dict:
+    data = charger()
+    if cle == "agents":
+        data["agents"] = valider_agents(items)
+    elif cle == "workflows":
+        data["workflows"] = valider_workflows(items)
+    else:
+        raise ValueError("Liste inconnue.")
     return sauver(data)
 
 
@@ -326,7 +518,7 @@ def mettre_a_jour_phrase(cle: str, valeur: str) -> dict:
 def mettre_a_jour_prompt(cle: str, valeur: str) -> dict:
     data = charger()
     if cle in data["prompts"]:
-        data["prompts"][cle] = valeur[:5000]
+        data["prompts"][cle] = str(valeur)[:5000]
     return sauver(data)
 
 
@@ -335,109 +527,137 @@ def ajouter_observation(observation: str, source: str = "utilisateur") -> dict:
     if not texte:
         raise ValueError("L’observation ne peut pas être vide.")
     data = charger()
-    data["observations"].append({
-        "texte": texte,
-        "source": source[:40],
-        "date": date_utc(),
-    })
+    data["observations"].append({"texte": texte, "source": source[:40], "date": date_utc()})
     data["observations"] = data["observations"][-200:]
     return sauver(data)
 
 
-def contexte_prompt(prenom: str | None = None) -> str:
-    """Génère le contexte mémoire pour les prompts."""
+def variables_prompt() -> dict:
     data = charger()
-    nom_session = data.get("prenom", "") if prenom is None else prenom
+    contexte = data.get("contexte") or data.get("pays_nom") or "non précisé"
+    return {
+        "prenom": data.get("prenom") or "ami", "nom_assistant": data.get("nom_assistant") or "STAR-IA",
+        "contexte": contexte, "pays": contexte, "pays_nom": contexte,
+        "adjectif": data.get("pays_adjectif") or "personnalisé",
+        "adjectif_cap": data.get("pays_adjectif_cap") or "Personnalized",
+        "adjectives": data.get("pays_adjectif") or "personnalisés",
+        "gentille": data.get("pays_gentille") or "personnalisée",
+        "langue": data.get("langue") or "fr", "but_llm": data.get("but_llm") or "répondre précisément",
+        "public": data.get("public_cible") or "utilisateur francophone",
+        "public_cible": data.get("public_cible") or "utilisateur francophone",
+        "domaine": data.get("domaine") or "tous domaines",
+        "ton": data.get("ton") or "clair et précis",
+        "format_prefere": data.get("format_prefere") or "article structuré",
+        "valeurs": ", ".join(data.get("valeurs") or VALEURS_DEFAUT),
+        "contraintes": data.get("contraintes") or "aucune contrainte particulière",
+        "sources_privilegiees": data.get("sources_privilegiees") or "sources vérifiables et diverses",
+    }
+
+
+def contexte_prompt(prenom: str | None = None) -> str:
+    data = charger()
+    variables = variables_prompt()
+    if prenom is not None:
+        variables["prenom"] = prenom or "ami"
     observations = "\n".join(
         f"- {item.get('texte', '')} ({item.get('source', 'utilisateur')})"
-        for item in data["observations"][-30:]
-    ) or "- Aucune observation enregistrée pour le moment."
-    valeurs = ", ".join(data.get("valeurs", VALEURS_DEFAUT))
+        for item in data.get("observations", [])[-30:]
+    ) or "- Aucune observation enregistrée."
+    agents = ", ".join(agent.get("nom", "") for agent in data.get("agents", []) if agent.get("actif", True)) or "aucun"
+    workflows = ", ".join(workflow.get("nom", "") for workflow in data.get("workflows", [])) or "aucun"
     return (
-        f"Prénom de l'utilisateur : {nom_session or 'non communiqué'}.\n"
-        f"Pays : {data.get('pays_nom', 'Algérie')}.\n"
-        f"But de l'IA : {data.get('but_llm', 'produire des articles')}.\n"
-        f"Valeurs à faire vivre avec nuance : {valeurs}.\n"
-        f"Mémoire enrichie avec l'utilisateur :\n{observations}"
+        f"Assistant : {variables['nom_assistant']}.\n"
+        f"Prénom de l'utilisateur : {variables['prenom']}.\n"
+        f"Contexte libre : {variables['contexte']}.\n"
+        f"Domaine : {variables['domaine']}.\n"
+        f"Public : {variables['public']}.\n"
+        f"But : {variables['but_llm']}.\n"
+        f"Format : {variables['format_prefere']}.\n"
+        f"Ton : {variables['ton']}.\n"
+        f"Langue : {variables['langue']}.\n"
+        f"Valeurs : {variables['valeurs']}.\n"
+        f"Contraintes : {variables['contraintes']}.\n"
+        f"Sources : {variables['sources_privilegiees']}.\n"
+        f"Agents disponibles : {agents}.\n"
+        f"Workflows disponibles : {workflows}.\n"
+        f"Mémoire enrichie :\n{observations}"
     )
 
 
+def formater(template: str, **kwargs) -> str:
+    variables = variables_prompt()
+    variables.update(kwargs)
+    try:
+        return str(template).format(**variables)
+    except (KeyError, ValueError):
+        return str(template)
+
+
 def get_prompt(cle: str) -> str:
-    """Récupère un prompt configurable."""
     data = charger()
     return data["prompts"].get(cle, PROMPTS_DEFAUT.get(cle, ""))
 
 
 def get_phrase(cle: str) -> str:
-    """Récupère une phrase configurable."""
     data = charger()
     return data["phrases"].get(cle, PHRASES_DEFAUT.get(cle, ""))
 
 
 def get_styles_images() -> list[str]:
     data = charger()
-    pays_adjectif_cap = data.get("pays_adjectif_cap", "Algerian")
-    pays_nom = data.get("pays_nom", "Algérie")
-    return [
-        s.format(adjectif_cap=pays_adjectif_cap, pays=pays_nom)
-        for s in data.get("styles_images", STYLES_DEFAUT)
-    ]
+    return [formater(style) for style in data.get("styles_images", STYLES_DEFAUT)]
 
 
 def get_plan_secours() -> list[tuple[str, str]]:
     data = charger()
-    pays_nom = data.get("pays_nom", "Algérie")
-    pays_adjectif = data.get("pays_adjectif", "algérien")
-    return [
-        (titre.format(pays=pays_nom, adjectif=pays_adjectif), agent)
-        for titre, agent in data.get("plan_secours", PLAN_SECOURS_DEFAUT)
-    ]
+    return [(formater(titre), agent) for titre, agent in data.get("plan_secours", PLAN_SECOURS_DEFAUT)]
 
 
 def get_charte() -> str:
-    """Génère la charte éditoriale depuis la configuration."""
     data = charger()
     if data.get("charte_personnalisee"):
         return data["charte_personnalisee"]
-    template = data["prompts"].get("charte", PROMPTS_DEFAUT["charte"])
-    return template.format(
-        langue=data.get("langue", "fr"),
-        pays=data.get("pays_nom", "Algérie"),
-    )
+    return formater(data["prompts"].get("charte", PROMPTS_DEFAUT["charte"]))
+
+
+def resume_agents() -> list[dict]:
+    return [
+        {"id": agent.get("id"), "nom": agent.get("nom"), "role": agent.get("role"),
+         "mission": agent.get("mission"), "actif": agent.get("actif", True)}
+        for agent in charger().get("agents", [])
+    ]
+
+
+def resume_workflows() -> list[dict]:
+    return [
+        {"id": workflow.get("id"), "nom": workflow.get("nom"),
+         "description": workflow.get("description"), "mode": workflow.get("mode"),
+         "usage": workflow.get("usage", []), "etapes": workflow.get("etapes", [])}
+        for workflow in charger().get("workflows", [])
+    ]
 
 
 def get_config_publique() -> dict:
-    """Configuration exposée au frontend (sans les prompts complets)."""
     data = charger()
-    return {
-        "prenom": data["prenom"],
-        "pays_cle": data["pays_cle"],
-        "pays_nom": data["pays_nom"],
-        "pays_adjectif": data["pays_adjectif"],
-        "langue": data["langue"],
-        "but_llm": data["but_llm"],
-        "valeurs": data["valeurs"],
-        "phrases": data["phrases"],
-        "config_complete": data["config_complete"],
-        "pays_disponibles": list(PAYS_DEFAUT.keys()),
-    }
+    resultat = {key: data.get(key, "") for key in CHAMPS_LIBRES}
+    resultat.update({
+        "pays_cle": data.get("pays_cle"), "pays_nom": data.get("pays_nom"),
+        "pays_adjectif": data.get("pays_adjectif"), "valeurs": data.get("valeurs", []),
+        "phrases": data.get("phrases", {}), "config_complete": data.get("config_complete", False),
+        "questionnaire_complete": data.get("questionnaire_complete", False),
+        "agents": resume_agents(), "workflows": resume_workflows(),
+        "contexte_libre": True,
+    })
+    return resultat
 
 
 def get_admin_config() -> dict:
-    """Configuration complète pour l'admin."""
     data = charger()
-    return {
-        "prenom": data["prenom"],
-        "pays_cle": data["pays_cle"],
-        "pays_nom": data["pays_nom"],
-        "pays_adjectif": data["pays_adjectif"],
-        "langue": data["langue"],
-        "but_llm": data["but_llm"],
-        "valeurs": data["valeurs"],
-        "charte_personnalisee": data["charte_personnalisee"],
-        "phrases": data["phrases"],
-        "prompts": data["prompts"],
-        "styles_images": data["styles_images"],
-        "plan_secours": data["plan_secours"],
-        "pays_disponibles": PAYS_DEFAUT,
-    }
+    resultat = get_config_publique()
+    resultat.update({
+        "charte_personnalisee": data.get("charte_personnalisee", ""),
+        "prompts": data.get("prompts", {}), "styles_images": data.get("styles_images", []),
+        "plan_secours": data.get("plan_secours", []), "agents": data.get("agents", []),
+        "workflows": data.get("workflows", []),
+    })
+    return resultat

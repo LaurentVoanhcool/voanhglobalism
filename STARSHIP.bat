@@ -3,6 +3,9 @@ setlocal
 title STAR-IA - installation et lancement
 cd /d "%~dp0"
 
+set "PS_CHECK=JABqAD0ARwBlAHQALQBDAG8AbgB0AGUAbgB0ACAAJwBzAHQAYQByAC0AaQBhAC0AYwBvAG0AbQBpAHQALgBqAHMAbwBuACcAIAAtAFIAYQB3ACAAfAAgAEMAbwBuAHYAZQByAHQARgByAG8AbQAtAEoAcwBvAG4AOwAgACQAZAA9AFsARABhAHQAZQBUAGkAbQBlAF0AOgA6AFAAYQByAHMAZQAoACQAagAuAGMAbwBtAG0AaQB0AC4AYwBvAG0AbQBpAHQAdABlAHIALgBkAGEAdABlACkALgBUAG8AVQBuAGkAdgBlAHIAcwBhAGwAVABpAG0AZQAoACkAOwAgACQAcwB0AGEAbQBwAD0AJwAuAHMAdABhAHIALQBpAGEALQBjAG8AbQBtAGkAdAAtAGQAYQB0AGUAJwA7ACAAaQBmACAAKABUAGUAcwB0AC0AUABhAHQAaAAgACQAcwB0AGEAbQBwACkAIAB7ACAAJABsAD0AWwBEAGEAdABlAFQAaQBtAGUAXQA6ADoAUABhAHIAcwBlACgAKABHAGUAdAAtAEMAbwBuAHQAZQBuAHQAIAAkAHMAdABhAG0AcAAgAC0AUgBhAHcAKQAuAFQAcgBpAG0AKAApACkALgBUAG8AVQBuAGkAdgBlAHIAcwBhAGwAVABpAG0AZQAoACkAIAB9ACAAZQBsAHMAZQAgAHsAIAAkAGwAPQBbAEQAYQB0AGUAVABpAG0AZQBdADoAOgBTAHAAZQBjAGkAZgB5AEsAaQBuAGQAKABbAEQAYQB0AGUAVABpAG0AZQBdADoAOgBNAGkAbgBWAGEAbAB1AGUALABbAEQAYQB0AGUAVABpAG0AZQBLAGkAbgBkAF0AOgA6AFUAdABjACkAIAB9ADsAIABpAGYAIAAoACQAZAAgAC0AbABlACAAJABsACkAIAB7ACAAJwBKAE8AVQBSACcAIAB9ACAAZQBsAHMAZQAgAHsAIAAnAE0AQQBKACcAIAB9AA=="
+set "PS_WRITE=JABqAD0ARwBlAHQALQBDAG8AbgB0AGUAbgB0ACAAJwBzAHQAYQByAC0AaQBhAC0AYwBvAG0AbQBpAHQALgBqAHMAbwBuACcAIAAtAFIAYQB3ACAAfAAgAEMAbwBuAHYAZQByAHQARgByAG8AbQAtAEoAcwBvAG4AOwAgAFMAZQB0AC0AQwBvAG4AdABlAG4AdAAgAC0AUABhAHQAaAAgACcALgBzAHQAYQByAC0AaQBhAC0AYwBvAG0AbQBpAHQALQBkAGEAdABlACcAIAAtAFYAYQBsAHUAZQAgACQAagAuAGMAbwBtAG0AaQB0AC4AYwBvAG0AbQBpAHQAdABlAHIALgBkAGEAdABlACAALQBOAG8ATgBlAHcAbABpAG4AZQA="
+
 echo.
 echo  ============================================
 echo   STAR-IA - installation complete Windows
@@ -57,13 +60,26 @@ if errorlevel 1 (
 )
 
 echo [*] Dossier d'installation : %CD%
+set "REMOTE_OK=0"
+del /q star-ia-commit.json >nul 2>nul
+curl -L -sS --fail -H "Accept: application/vnd.github+json" -H "User-Agent: STAR-IA" -o star-ia-commit.json https://api.github.com/repos/LaurentVoanhcool/voanhglobalism/commits/main
+if not errorlevel 1 set "REMOTE_OK=1"
 
-rem Verifier si une installation existe deja
 if exist "server\main.py" goto :mise_a_jour
 goto :installation
 
 :mise_a_jour
-echo [*] Installation existante detectee. Verification des mises a jour...
+echo [*] Installation existante detectee. Verification de la date du dernier commit...
+set "ETAT_MAJ=MAJ"
+if "%REMOTE_OK%"=="1" (
+  for /f "delims=" %%R in ('powershell -NoProfile -EncodedCommand %PS_CHECK%') do set "ETAT_MAJ=%%R"
+)
+if "%ETAT_MAJ%"=="JOUR" (
+  echo [*] Code deja a jour selon la date du dernier commit.
+  del /q star-ia-commit.json >nul 2>nul
+  goto :verifier_deps
+)
+echo [*] Telechargement de la version distante...
 curl -L -sS --fail -o star-ia.zip https://github.com/LaurentVoanhcool/voanhglobalism/archive/refs/heads/main.zip
 if errorlevel 1 goto :horsligne
 if exist "voanhglobalism-main" rmdir /s /q "voanhglobalism-main"
@@ -75,8 +91,9 @@ xcopy /e /i /y "voanhglobalism-main\web" "web" >nul
 copy /y "voanhglobalism-main\requirements.txt" "requirements.txt" >nul
 if exist "voanhglobalism-main\cles.exemple.json" copy /y "voanhglobalism-main\cles.exemple.json" "cles.exemple.json" >nul
 if exist "voanhglobalism-main\README.md" copy /y "voanhglobalism-main\README.md" "README.md" >nul
+if "%REMOTE_OK%"=="1" powershell -NoProfile -EncodedCommand %PS_WRITE% >nul
 rmdir /s /q "voanhglobalism-main"
-del /q star-ia.zip >nul 2>nul
+del /q star-ia.zip star-ia-commit.json >nul 2>nul
 goto :verifier_deps
 
 :installation
@@ -87,12 +104,13 @@ if exist "voanhglobalism-main" rmdir /s /q "voanhglobalism-main"
 tar -xf star-ia.zip 2>nul
 if not exist "voanhglobalism-main\server\main.py" goto :horsligne
 xcopy /e /i /y "voanhglobalism-main\*" "." >nul
+if "%REMOTE_OK%"=="1" powershell -NoProfile -EncodedCommand %PS_WRITE% >nul
 rmdir /s /q "voanhglobalism-main"
-del /q star-ia.zip >nul 2>nul
+del /q star-ia.zip star-ia-commit.json >nul 2>nul
 goto :verifier_deps
 
 :horsligne
-del /q star-ia.zip >nul 2>nul
+del /q star-ia.zip star-ia-commit.json >nul 2>nul
 if exist "server\main.py" (
   echo [!] Internet indisponible : utilisation de la version deja installee.
   goto :verifier_deps
@@ -112,7 +130,6 @@ if not exist ".venv" (
   echo [*] Environnement Python existant.
 )
 
-rem Verifier si les dependances sont installees
 ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx, pydantic" >nul 2>nul
 if errorlevel 1 (
   echo [*] Installation des dependances...

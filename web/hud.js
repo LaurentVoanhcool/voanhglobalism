@@ -276,72 +276,92 @@ async function chargerConfig() {
   }
 }
 
+const CHAMPS_QUESTIONNAIRE = {
+  prenom: "cfg-prenom", nom_assistant: "cfg-nom-assistant", contexte: "cfg-contexte",
+  langue: "cfg-langue", public_cible: "cfg-public", domaine: "cfg-domaine",
+  ton: "cfg-ton", format_prefere: "cfg-format", but_llm: "cfg-but",
+  valeurs: "cfg-valeurs", contraintes: "cfg-contraintes",
+  sources_privilegiees: "cfg-sources", agents_souhaites: "cfg-agents",
+  workflows_souhaites: "cfg-workflows",
+};
+
+function remplirQuestionnaire(config) {
+  Object.entries(CHAMPS_QUESTIONNAIRE).forEach(([cle, id]) => {
+    const element = $(`#${id}`);
+    if (!element) return;
+    const valeur = cle === "valeurs" && Array.isArray(config[cle]) ? config[cle].join(", ") : config[cle];
+    element.value = valeur || (cle === "langue" ? "fr" : cle === "nom_assistant" ? "STAR-IA" : "");
+  });
+}
+
+function reponsesQuestionnaire() {
+  const reponses = {};
+  Object.entries(CHAMPS_QUESTIONNAIRE).forEach(([cle, id]) => {
+    reponses[cle] = $(`#${id}`)?.value.trim() || "";
+  });
+  return reponses;
+}
+
+function afficherResumeConfig(config) {
+  const resume = $("#config-resume");
+  if (!resume) return;
+  const lignes = [
+    ["Assistant", config.nom_assistant || "STAR-IA"],
+    ["Contexte", config.contexte || "libre"],
+    ["Domaine", config.domaine || "tous domaines"],
+    ["Public", config.public_cible || "utilisateur"],
+    ["But", config.but_llm || "non défini"],
+    ["Format", config.format_prefere || "libre"],
+    ["Agents", (config.agents || []).map((agent) => agent.nom).join(", ") || "universels"],
+    ["Workflows", (config.workflows || []).map((workflow) => workflow.nom).join(", ") || "universels"],
+  ];
+  resume.innerHTML = lignes.map(([label, valeur]) => `<p><strong>${esc(label)} :</strong> ${esc(valeur)}</p>`).join("");
+}
+
 function appliquerConfig(config) {
   if (!config) return;
   state.prenomSauve = config.prenom || "";
   state.prenom = config.prenom || "";
-  
-  // Mettre à jour les phrases
   if (config.phrases) {
     if (config.phrases.loading_texte) $("#loading-texte").textContent = config.phrases.loading_texte;
     if (config.phrases.bouton_article) $("#go").textContent = config.phrases.bouton_article;
     if (config.phrases.analyse_titre) $("#analyse-titre").textContent = config.phrases.analyse_titre;
     if (config.phrases.memoire_titre) $("#memoire-summary").textContent = config.phrases.memoire_titre;
+    if (config.phrases.agents_titre) $("#agents-titre").textContent = config.phrases.agents_titre;
   }
-  
-  // Mettre à jour le brand
-  if (config.pays_nom) {
-    $("#brand-subtitle").textContent = `votre assistant ${config.pays_adjectif || ""}`;
-    const flag = $("#brand-flag");
-    if (flag) {
-      if (config.pays_cle === "algerie") {
-        flag.classList.remove("hidden");
-        flag.src = "/assets/drapeau-algerie.svg";
-      } else {
-        flag.classList.add("hidden");
-      }
-    }
-  }
-  
-  // Pré-remplir les formulaires
-  if ($("#cfg-prenom")) $("#cfg-prenom").value = config.prenom || "";
-  if ($("#cfg-pays")) $("#cfg-pays").value = config.pays_cle || "algerie";
-  if ($("#cfg-but")) $("#cfg-but").value = config.but_llm || "";
-  if ($("#adv-prenom")) $("#adv-prenom").value = config.prenom || "";
-  if ($("#adv-pays")) $("#adv-pays").value = config.pays_cle || "algerie";
-  if ($("#adv-but")) $("#adv-but").value = config.but_llm || "";
-  
-  // Afficher le prénom
+  $("#brand-subtitle").textContent = config.nom_assistant || "votre assistant configurable";
+  const flag = $("#brand-flag");
+  if (flag) flag.classList.toggle("hidden", config.pays_cle !== "algerie");
+  remplirQuestionnaire(config);
+  afficherResumeConfig(config);
+  peuplerWorkflows(config.workflows || []);
   $("#prenom-affiche").textContent = state.prenom || "ami";
 }
 
 async function validerConfig() {
-  const prenom = $("#cfg-prenom").value.trim();
-  const pays = $("#cfg-pays").value;
-  const but = $("#cfg-but").value.trim();
-  if (!prenom) {
+  const reponses = reponsesQuestionnaire();
+  if (!reponses.prenom) {
     $("#config-etat").textContent = "Écris ton prénom pour continuer.";
     $("#config-etat").className = "form-note error";
     return;
   }
-  if (!but) {
+  if (!reponses.but_llm) {
     $("#config-etat").textContent = "Décris le but de ton assistant IA.";
     $("#config-etat").className = "form-note error";
     return;
   }
   $("#valider-config").disabled = true;
   try {
-    const response = await fetch("/api/config/profil", {
+    const response = await fetch("/api/config/questionnaire", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prenom, pays_cle: pays, but_llm: but, langue: "fr" }),
+      body: JSON.stringify({ reponses }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.erreur || "Configuration refusée");
     state.config = data.config;
-    state.prenom = data.config.prenom;
-    state.prenomSauve = data.config.prenom;
     appliquerConfig(data.config);
-    $("#config-etat").textContent = "Configuration enregistrée !";
+    peuplerWorkflows(data.workflows || data.config.workflows || []);
+    $("#config-etat").textContent = "Questionnaire et agents enregistrés !";
     $("#config-etat").className = "form-note success";
     await delai(600);
     frame(state.clesArmees ? "frame-question" : "frame-cles");
@@ -353,28 +373,9 @@ async function validerConfig() {
   }
 }
 
-async function sauvegarderConfigAvancee() {
-  const prenom = $("#adv-prenom").value.trim();
-  const pays = $("#adv-pays").value;
-  const but = $("#adv-but").value.trim();
-  $("#sauvegarder-config").disabled = true;
-  try {
-    const response = await fetch("/api/config/profil", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prenom, pays_cle: pays, but_llm: but, langue: "fr" }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.erreur || "Configuration refusée");
-    state.config = data.config;
-    appliquerConfig(data.config);
-    $("#adv-config-etat").textContent = "Configuration sauvegardée !";
-    $("#adv-config-etat").className = "form-note success";
-  } catch (error) {
-    $("#adv-config-etat").textContent = error.message;
-    $("#adv-config-etat").className = "form-note error";
-  } finally {
-    $("#sauvegarder-config").disabled = false;
-  }
+function modifierQuestionnaire() {
+  remplirQuestionnaire(state.config || {});
+  frame("frame-config");
 }
 
 // ————— Admin : phrases —————
@@ -384,6 +385,8 @@ async function chargerAdmin() {
     const admin = await response.json();
     rendrePhrases(admin.phrases);
     rendrePrompts(admin.prompts);
+    rendreAgentsAdmin(admin.agents || []);
+    rendreWorkflowsAdmin(admin.workflows || []);
   } catch (_) {}
 }
 
@@ -397,6 +400,7 @@ function rendrePhrases(phrases) {
     question_placeholder: "Placeholder de question",
     analyse_titre: "Titre des suggestions",
     loading_texte: "Texte de chargement",
+    agents_titre: "Titre des agents et workflows",
   };
   $("#phrases-list").innerHTML = Object.entries(phrases).map(([cle, valeur]) => `
     <div style="margin-bottom:12px">
@@ -435,6 +439,7 @@ async function rendrePrompts(prompts) {
     emission: "Prompt Émission (13 répliques)",
     donnees: "Prompt Extraction de données",
     classement: "Prompt Classement des articles",
+    agent: "Prompt générique des agents Agnes",
   };
   $("#prompts-list").innerHTML = Object.entries(prompts).map(([cle, valeur]) => `
     <details style="margin-bottom:12px">
@@ -458,6 +463,57 @@ async function sauvegarderPrompts() {
   await chargerConfig();
   alert("Prompts sauvegardés !");
 }
+
+function rendreAgentsAdmin(agents) {
+  $("#agents-list").innerHTML = `
+    <p class="muted">JSON modifiable : id, nom, role, mission, prompt et actif.</p>
+    <textarea id="agents-json" rows="14" style="font-family:monospace;font-size:.78rem">${esc(JSON.stringify(agents, null, 2))}</textarea>
+    <button id="sauvegarder-agents" class="primary" type="button">SAUVEGARDER LES AGENTS</button>
+    <p id="agents-etat" class="form-note"></p>`;
+  $("#sauvegarder-agents").addEventListener("click", async () => {
+    try {
+      const agents = JSON.parse($("#agents-json").value);
+      const response = await fetch("/api/config/agents", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agents }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.erreur || "Agents refusés");
+      $("#agents-etat").textContent = "Agents sauvegardés.";
+      $("#agents-etat").className = "form-note success";
+      await chargerConfig();
+    } catch (error) {
+      $("#agents-etat").textContent = error.message;
+      $("#agents-etat").className = "form-note error";
+    }
+  });
+}
+
+function rendreWorkflowsAdmin(workflows) {
+  $("#workflows-list").innerHTML = `
+    <p class="muted">JSON modifiable : etapes = identifiants des agents, mode = sequential ou parallel.</p>
+    <textarea id="workflows-json" rows="14" style="font-family:monospace;font-size:.78rem">${esc(JSON.stringify(workflows, null, 2))}</textarea>
+    <button id="sauvegarder-workflows" class="primary" type="button">SAUVEGARDER LES WORKFLOWS</button>
+    <p id="workflows-etat" class="form-note"></p>`;
+  $("#sauvegarder-workflows").addEventListener("click", async () => {
+    try {
+      const workflows = JSON.parse($("#workflows-json").value);
+      const response = await fetch("/api/config/workflows", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workflows }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.erreur || "Workflows refusés");
+      $("#workflows-etat").textContent = "Workflows sauvegardés.";
+      $("#workflows-etat").className = "form-note success";
+      await chargerConfig();
+    } catch (error) {
+      $("#workflows-etat").textContent = error.message;
+      $("#workflows-etat").className = "form-note error";
+    }
+  });
+}
+
 
 async function resetConfig() {
   if (!confirm("Réinitialiser toute la configuration ?")) return;
@@ -540,6 +596,116 @@ function questionSaisie() {
   state.analyseTimer = setTimeout(analyserBrouillon, 1800);
 }
 
+let resultatWorkflow = null;
+
+function peuplerWorkflows(workflows) {
+  const liste = Array.isArray(workflows) ? workflows : [];
+  const options = liste.map((workflow) => `<option value="${esc(workflow.id)}">${esc(workflow.nom)}</option>`).join("");
+  ["#workflow-question", "#workflow-reecriture"].forEach((selector) => {
+    const select = $(selector);
+    if (!select) return;
+    const valeur = select.value;
+    select.innerHTML = options || '<option value="">Aucun workflow</option>';
+    if (valeur && liste.some((workflow) => workflow.id === valeur)) select.value = valeur;
+  });
+  const agents = state.config?.agents || [];
+  const agentSelect = $("#agent-question");
+  if (agentSelect) {
+    const valeur = agentSelect.value;
+    agentSelect.innerHTML = agents.map((agent) => `<option value="${esc(agent.id)}">${esc(agent.nom)}</option>`).join("") || '<option value="">Aucun agent</option>';
+    if (valeur && agents.some((agent) => agent.id === valeur)) agentSelect.value = valeur;
+  }
+  $("#agents-disponibles").textContent = agents.length ? `Agents actifs : ${agents.map((agent) => agent.nom).join(", ")}` : "Agents universels disponibles.";
+}
+
+async function chargerWorkflows() {
+  try {
+    const response = await fetch("/api/workflows");
+    const data = await response.json();
+    peuplerWorkflows(data.workflows || []);
+  } catch (_) {}
+}
+
+function afficherResultatWorkflow(data) {
+  resultatWorkflow = data;
+  const etapes = (data.steps || []).map((step) => `
+    <div class="workflow-step">
+      <strong>${esc(step.agent)}</strong>
+      <p>${esc(step.resultat || step.erreur || "")}</p>
+    </div>`).join("");
+  $("#workflow-resultat").innerHTML = `
+    <h4>${esc(data.nom || "Workflow")}</h4>
+    <div>${etapes}</div>
+    <p class="workflow-final"><strong>Résultat final :</strong> ${esc(data.resultat || "")}</p>`;
+  $("#utiliser-workflow").classList.toggle("hidden", !data.resultat);
+}
+
+async function testerWorkflow() {
+  const texte = $("#question").value.trim();
+  const workflowId = $("#workflow-question").value;
+  if (!texte || !workflowId) {
+    $("#workflow-resultat").textContent = "Écris une question et choisis un workflow.";
+    return;
+  }
+  const button = $("#tester-workflow");
+  button.disabled = true;
+  button.textContent = "EXÉCUTION…";
+  $("#workflow-resultat").textContent = "Les agents Agnes travaillent…";
+  try {
+    const response = await fetch("/api/workflows/executer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workflow_id: workflowId, texte, mode: "question" }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Workflow refusé");
+    afficherResultatWorkflow(data);
+  } catch (error) {
+    $("#workflow-resultat").textContent = error.message;
+    $("#utiliser-workflow").classList.add("hidden");
+  } finally {
+    button.disabled = false;
+    button.textContent = "TESTER SUR MA QUESTION";
+  }
+}
+
+async function testerAgent() {
+  const texte = $("#question").value.trim();
+  const agentId = $("#agent-question").value;
+  if (!texte || !agentId) {
+    $("#workflow-resultat").textContent = "Écris une question et choisis un agent.";
+    return;
+  }
+  const button = $("#tester-agent");
+  button.disabled = true;
+  button.textContent = "EXÉCUTION…";
+  $("#workflow-resultat").textContent = "L'agent Agnes travaille…";
+  try {
+    const response = await fetch("/api/agents/executer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_id: agentId, texte, mode: "question" }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Agent refusé");
+    afficherResultatWorkflow({
+      nom: data.nom, resultat: data.resultat,
+      steps: [{ agent: data.nom, resultat: data.resultat }],
+    });
+  } catch (error) {
+    $("#workflow-resultat").textContent = error.message;
+    $("#utiliser-workflow").classList.add("hidden");
+  } finally {
+    button.disabled = false;
+    button.textContent = "TESTER CET AGENT";
+  }
+}
+
+function utiliserResultatWorkflow() {
+  if (!resultatWorkflow?.resultat) return;
+  $("#question").value = resultatWorkflow.resultat;
+  $("#question").dispatchEvent(new Event("input"));
+  $("#question").focus();
+}
+
 // ————— Mission —————
 async function lancer() {
   const question = $("#question").value.trim();
@@ -572,10 +738,11 @@ async function lancer() {
   }
 }
 
-async function reecrire(id, consignes) {
+async function reecrire(id, consignes, workflowId = "") {
   reinitialiserMission(); frame("frame-mission");
   const response = await fetch(`/api/mission/${id}/reecrire`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ consignes }),
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consignes, workflow_id: workflowId }),
   });
   const data = await response.json();
   if (!response.ok) log(data.erreur || "Réécriture refusée", "err");
@@ -583,6 +750,14 @@ async function reecrire(id, consignes) {
 
 $("#reecriture-go").addEventListener("click", () => {
   if (state.missionLivrable) reecrire(state.missionLivrable, $("#reecriture-consignes").value);
+});
+
+$("#workflow-reecriture-go").addEventListener("click", () => {
+  const workflowId = $("#workflow-reecriture").value;
+  if (state.missionLivrable && workflowId) {
+    $("#workflow-reecriture-etat").textContent = "Workflow de réécriture en cours…";
+    reecrire(state.missionLivrable, $("#reecriture-consignes").value, workflowId);
+  }
 });
 
 $("#enrichir-memoire").addEventListener("click", async () => {
@@ -880,6 +1055,11 @@ sources.onmessage = (event) => {
       else if (ev.statut === "pret") $("#export-etat").innerHTML = `✅ Film ${esc(ev.format)} prêt — <a href="${esc(ev.film)}" download>Télécharger</a>`;
       else if (ev.statut === "echec") $("#export-etat").textContent = `Export échoué : ${ev.erreur}`;
       break;
+    case "workflow_debut": log(`Workflow ${ev.nom || ev.workflow} démarré`, "sys"); break;
+    case "workflow_agent_debut": log(`Agent ${ev.agent || (ev.agents || []).join(", ")} en cours…`); break;
+    case "workflow_agent_fin": log(`✔ Agent ${ev.agent} a terminé`); break;
+    case "workflow_fin": log(`Workflow ${ev.nom || ev.workflow} terminé`, "sys"); break;
+    case "workflow_erreur": log(`Workflow ${ev.agent || ev.workflow} : ${ev.texte}`, "err"); break;
     case "erreur": log(ev.texte, "err"); $("#mission-status span").textContent = "ERREUR"; break;
   }
 };
@@ -887,7 +1067,10 @@ sources.onmessage = (event) => {
 // ————— Événements —————
 $("#armer").addEventListener("click", armer);
 $("#valider-config").addEventListener("click", validerConfig);
-$("#sauvegarder-config").addEventListener("click", sauvegarderConfigAvancee);
+$("#modifier-questionnaire").addEventListener("click", modifierQuestionnaire);
+$("#tester-workflow").addEventListener("click", testerWorkflow);
+$("#tester-agent").addEventListener("click", testerAgent);
+$("#utiliser-workflow").addEventListener("click", utiliserResultatWorkflow);
 $("#reset-config").addEventListener("click", resetConfig);
 $("#cfg-prenom").addEventListener("keydown", (event) => { if (event.key === "Enter") validerConfig(); });
 $("#go").addEventListener("click", lancer);
@@ -911,6 +1094,7 @@ Promise.all([
 ]).then(([flotte, config]) => {
   state.config = config;
   appliquerConfig(config);
+  chargerWorkflows();
   if (flotte.armee) {
     afficherFlotte(flotte.cles);
     if (config.config_complete) {

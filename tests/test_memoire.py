@@ -18,36 +18,56 @@ class ConfigTest(unittest.TestCase):
         config.FICHIER = self.ancien_fichier
         self.temp.cleanup()
 
-    def test_config_defaut(self):
+    def test_config_defaut_est_libre(self):
         cfg = config.charger()
-        self.assertEqual(cfg["pays_cle"], "algerie")
+        self.assertEqual(cfg["pays_cle"], "personnalise")
         self.assertFalse(cfg["config_complete"])
         self.assertEqual(cfg["prenom"], "")
+        self.assertTrue(cfg["agents"])
+        self.assertTrue(cfg["workflows"])
 
-    def test_mettre_a_jour_profil(self):
+    def test_questionnaire_libre_configure_tout_le_systeme(self):
+        config.appliquer_questionnaire({
+            "prenom": "Amine", "nom_assistant": "Mon assistant",
+            "contexte": "Japon et startups", "but_llm": "écrire des tutoriels",
+            "public_cible": "débutants", "domaine": "programmation",
+            "ton": "pédagogique", "format_prefere": "tutoriel",
+            "valeurs": "rigueur, curiosité", "agents_souhaites": "Codeur, Traducteur",
+            "workflows_souhaites": "Pipeline technique",
+        })
+        cfg = config.charger()
+        self.assertEqual(cfg["contexte"], "Japon et startups")
+        self.assertEqual(cfg["format_prefere"], "tutoriel")
+        self.assertEqual(cfg["valeurs"], ["rigueur", "curiosité"])
+        self.assertIn("Codeur", [agent["nom"] for agent in cfg["agents"]])
+        self.assertIn("Pipeline technique", [workflow["nom"] for workflow in cfg["workflows"]])
+        self.assertTrue(cfg["config_complete"])
+        self.assertTrue(cfg["questionnaire_complete"])
+
+    def test_ancien_preset_reste_compatible(self):
         config.mettre_a_jour_profil(prenom="Amine", pays_cle="france", but_llm="blog")
         cfg = config.charger()
-        self.assertEqual(cfg["prenom"], "Amine")
         self.assertEqual(cfg["pays_cle"], "france")
         self.assertEqual(cfg["pays_nom"], "France")
-        self.assertTrue(cfg["config_complete"])
 
     def test_phrases_personnalisees(self):
         config.mettre_a_jour_phrase("bouton_article", "CRÉER MON CONTENU")
-        cfg = config.charger()
-        self.assertEqual(cfg["phrases"]["bouton_article"], "CRÉER MON CONTENU")
+        self.assertEqual(config.charger()["phrases"]["bouton_article"], "CRÉER MON CONTENU")
 
     def test_prompts_personnalises(self):
         config.mettre_a_jour_prompt("charte", "Ma charte personnalisée")
-        cfg = config.charger()
-        self.assertEqual(cfg["prompts"]["charte"], "Ma charte personnalisée")
+        self.assertEqual(config.charger()["prompts"]["charte"], "Ma charte personnalisée")
 
-    def test_contexte_prompt(self):
-        config.mettre_a_jour_profil(prenom="Test", pays_cle="algerie", but_llm="articles")
+    def test_contexte_prompt_contient_les_reponses_libres(self):
+        config.appliquer_questionnaire({
+            "prenom": "Test", "contexte": "Mon univers", "domaine": "audiovisuel",
+            "but_llm": "produire des vidéos", "public_cible": "jeunes",
+        })
         ctx = config.contexte_prompt()
         self.assertIn("Test", ctx)
-        self.assertIn("Algérie", ctx)
-        self.assertIn("articles", ctx)
+        self.assertIn("Mon univers", ctx)
+        self.assertIn("audiovisuel", ctx)
+        self.assertIn("vidéos", ctx)
 
 
 class MissionConfigTest(unittest.TestCase):
@@ -64,10 +84,11 @@ class MissionConfigTest(unittest.TestCase):
         self.temp.cleanup()
 
     def test_mission_utilise_config(self):
-        config.mettre_a_jour_profil(prenom="Amine", pays_cle="france", but_llm="blog")
+        config.mettre_a_jour_profil(prenom="Amine", but_llm="blog", contexte="France")
         mission = maitre.Mission(1, "Test question", prenom="Amine")
         self.assertEqual(mission.prenom, "Amine")
         self.assertIn("France", mission.memoire_contexte)
+        self.assertEqual(mission.contrat["type"], "article structuré")
 
 
 if __name__ == "__main__":

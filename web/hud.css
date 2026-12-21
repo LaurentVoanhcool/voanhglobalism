@@ -338,3 +338,23 @@ html[data-theme="nuit"] .histo-actions button { background: var(--vert-clair); }
   .section-heading { align-items: start; flex-direction: column; }
   .nav-options button { white-space: nowrap; }
 }
+.questionnaire-card { width: min(900px, 100%); }
+.questionnaire-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.questionnaire-grid label { margin-bottom: 6px; }
+.question-side { display: grid; gap: 20px; min-width: 0; }
+.workflow-card { padding: 20px; }
+.workflow-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.workflow-actions button { flex: 1; }
+.workflow-resultat { max-height: 360px; margin-top: 14px; overflow: auto; font-size: .82rem; }
+.workflow-step { margin: 8px 0; padding: 10px; border-left: 3px solid var(--or); background: #fffaf0; }
+.workflow-step p, .workflow-final { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-final { padding: 12px; border: 1px solid var(--ligne); }
+.admin-card { width: min(900px, 100%); margin: 0 auto 20px; }
+.config-resume p { margin: 8px 0; color: var(--gris); }
+.config-resume strong { color: var(--vert); }
+html[data-theme="nuit"] .workflow-step { background: rgba(0, 12, 9, .55); }
+@media (max-width: 700px) {
+  .questionnaire-grid { grid-template-columns: 1fr; }
+  .workflow-actions { flex-direction: column; }
+}
+.workflow-agent-button { width: 100%; margin-top: 8px; }

@@ -12,7 +12,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, config, fleet, leecher, maitre, medias, rendu, scenes
+from . import agents, config, fleet, leecher, maitre, medias, rendu, scenes, workflows
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 app = FastAPI(title="STAR-IA")
@@ -55,6 +55,7 @@ MAITRE = maitre.Maitre(BUS)
 class DemandeMission(BaseModel):
     question: str
     prenom: str = ""
+    workflow_id: str = ""
 
 
 class DemandeProfil(BaseModel):
@@ -62,6 +63,17 @@ class DemandeProfil(BaseModel):
     pays_cle: str = ""
     but_llm: str = ""
     langue: str = "fr"
+    nom_assistant: str | None = None
+    contexte: str | None = None
+    public_cible: str | None = None
+    domaine: str | None = None
+    ton: str | None = None
+    format_prefere: str | None = None
+    contraintes: str | None = None
+    sources_privilegiees: str | None = None
+    agents_souhaites: str | None = None
+    workflows_souhaites: str | None = None
+    valeurs: object = None
 
 
 class DemandeObservation(BaseModel):
@@ -91,6 +103,33 @@ class DemandeExport(BaseModel):
 
 class DemandeReecriture(BaseModel):
     consignes: str
+    workflow_id: str = ""
+
+
+class DemandeQuestionnaire(BaseModel):
+    reponses: dict
+
+
+class DemandeWorkflowExecution(BaseModel):
+    workflow_id: str
+    texte: str
+    mode: str = "question"
+    consignes: str = ""
+
+
+class DemandeAgentExecution(BaseModel):
+    agent_id: str
+    texte: str
+    mode: str = "question"
+    consignes: str = ""
+
+
+class DemandeAgents(BaseModel):
+    agents: list[dict]
+
+
+class DemandeWorkflows(BaseModel):
+    workflows: list[dict]
 
 
 class DemandePhrase(BaseModel):
@@ -164,9 +203,48 @@ async def mettre_a_jour_profil(d: DemandeProfil) -> JSONResponse:
     data = config.mettre_a_jour_profil(
         prenom=d.prenom, pays_cle=d.pays_cle,
         but_llm=d.but_llm, langue=d.langue,
+        nom_assistant=d.nom_assistant, contexte=d.contexte,
+        public_cible=d.public_cible, domaine=d.domaine, ton=d.ton,
+        format_prefere=d.format_prefere, contraintes=d.contraintes,
+        sources_privilegiees=d.sources_privilegiees,
+        agents_souhaites=d.agents_souhaites,
+        workflows_souhaites=d.workflows_souhaites, valeurs=d.valeurs,
     )
     await BUS.publier({"type": "config", "config": config.get_config_publique()})
     return JSONResponse({"ok": True, "config": config.get_config_publique()})
+
+
+@app.post("/api/config/questionnaire")
+async def enregistrer_questionnaire(d: DemandeQuestionnaire) -> JSONResponse:
+    try:
+        config.appliquer_questionnaire(d.reponses)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    await BUS.publier({"type": "config", "config": config.get_config_publique()})
+    return JSONResponse({
+        "ok": True, "config": config.get_config_publique(),
+        "agents": config.resume_agents(), "workflows": config.resume_workflows(),
+    })
+
+
+@app.post("/api/config/agents")
+async def modifier_agents(d: DemandeAgents) -> JSONResponse:
+    try:
+        data = config.mettre_a_jour_liste("agents", d.agents)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    await BUS.publier({"type": "config", "config": config.get_config_publique()})
+    return JSONResponse({"ok": True, "agents": data["agents"]})
+
+
+@app.post("/api/config/workflows")
+async def modifier_workflows(d: DemandeWorkflows) -> JSONResponse:
+    try:
+        data = config.mettre_a_jour_liste("workflows", d.workflows)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    await BUS.publier({"type": "config", "config": config.get_config_publique()})
+    return JSONResponse({"ok": True, "workflows": data["workflows"]})
 
 
 @app.post("/api/config/phrase")
@@ -187,6 +265,53 @@ async def reset_config() -> JSONResponse:
     config.sauver(data)
     await BUS.publier({"type": "config", "config": config.get_config_publique()})
     return JSONResponse({"ok": True, "config": config.get_config_publique()})
+
+
+# ————— agents et workflows Agnes —————
+@app.get("/api/agents")
+async def liste_agents_api() -> JSONResponse:
+    return JSONResponse({"agents": workflows.liste_agents()})
+
+
+@app.get("/api/workflows")
+async def liste_workflows_api() -> JSONResponse:
+    return JSONResponse({"workflows": workflows.liste_workflows()})
+
+
+@app.post("/api/agents/executer")
+async def executer_agent_api(d: DemandeAgentExecution) -> JSONResponse:
+    if not fleet.FLOTTE.cles:
+        return JSONResponse({"erreur": "Arme d’abord tes clés API Agnes."}, status_code=503)
+    texte = (d.texte or "").strip()
+    if not texte:
+        return JSONResponse({"erreur": "Le texte à traiter est vide."}, status_code=400)
+    agent = workflows.trouver_agent(d.agent_id)
+    if agent is None:
+        return JSONResponse({"erreur": "Agent inactif ou inconnu."}, status_code=404)
+    try:
+        resultat = await workflows.executer_agent(agent, texte, mode=d.mode, consignes=d.consignes)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Agent indisponible : {str(exc)[:300]}"}, status_code=502)
+    await BUS.publier({"type": "workflow_agent_fin", "agent": agent.get("nom")})
+    return JSONResponse({"agent_id": agent.get("id"), "nom": agent.get("nom"), "resultat": resultat})
+
+
+@app.post("/api/workflows/executer")
+async def executer_workflow_api(d: DemandeWorkflowExecution) -> JSONResponse:
+    if not fleet.FLOTTE.cles:
+        return JSONResponse({"erreur": "Arme d’abord tes clés API Agnes."}, status_code=503)
+    texte = (d.texte or "").strip()
+    if not texte:
+        return JSONResponse({"erreur": "Le texte à traiter est vide."}, status_code=400)
+    try:
+        resultat = await workflows.executer_workflow(
+            d.workflow_id, texte, mode=d.mode, consignes=d.consignes, bus=BUS,
+        )
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=404)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Workflow indisponible : {str(exc)[:300]}"}, status_code=502)
+    return JSONResponse(resultat)
 
 
 # ————— événements —————
@@ -387,7 +512,8 @@ async def decor(type_: str, palette: str) -> HTMLResponse:
 
 
 async def _lancer_mission(question: str, consignes: str = "",
-                          ancien_article: str = "", prenom: str = "") -> JSONResponse:
+                          ancien_article: str = "", prenom: str = "",
+                          workflow_id: str = "") -> JSONResponse:
     global _COMPTEUR
     if not question.strip():
         return JSONResponse({"erreur": "question vide"}, status_code=400)
@@ -395,10 +521,19 @@ async def _lancer_mission(question: str, consignes: str = "",
         return JSONResponse({"erreur": "aucune clé API armée : colle tes "
                              "clés dans le cadre « Clés API Agnes », ou "
                              "remplis cles.json"}, status_code=503)
+    apport_agents = ""
+    if workflow_id:
+        try:
+            resultat_workflow = await workflows.executer_workflow(
+                workflow_id, question.strip(), mode="question", bus=BUS,
+            )
+            apport_agents = resultat_workflow.get("resultat", "")
+        except Exception as exc:
+            return JSONResponse({"erreur": f"Workflow refusé : {str(exc)[:300]}"}, status_code=502)
     _COMPTEUR += 1
     mid = _COMPTEUR
     mission = maitre.Mission(mid, question.strip(), consignes, ancien_article,
-                             prenom)
+                             prenom, apport_agents=apport_agents)
     MISSIONS[mid] = mission
     await BUS.publier({"type": "mission", "mission": mid,
                        "question": mission.question,
@@ -416,7 +551,7 @@ async def creer_mission(d: DemandeMission) -> JSONResponse:
             config.mettre_a_jour_profil(prenom=d.prenom)
         except ValueError as exc:
             return JSONResponse({"erreur": str(exc)}, status_code=400)
-    return await _lancer_mission(d.question, prenom=d.prenom)
+    return await _lancer_mission(d.question, prenom=d.prenom, workflow_id=d.workflow_id)
 
 
 @app.post("/api/mission/{mid}/reecrire")
@@ -424,7 +559,7 @@ async def reecrire_mission(mid: int, d: DemandeReecriture) -> JSONResponse:
     """Réécrit le livrable : l'utilisateur donne ses consignes, la mission
     repart de zéro AVEC l'ancienne version en mémoire."""
     consignes = (d.consignes or "").strip()
-    if not consignes:
+    if not consignes and not d.workflow_id:
         return JSONResponse({"erreur": "consignes vides : dis ce que tu "
                              "veux changer dans la réécriture"},
                             status_code=400)
@@ -441,6 +576,18 @@ async def reecrire_mission(mid: int, d: DemandeReecriture) -> JSONResponse:
                 break
     if not question:
         return JSONResponse({"erreur": "mission inconnue"}, status_code=404)
+    if d.workflow_id:
+        try:
+            resultat_workflow = await workflows.executer_workflow(
+                d.workflow_id, ancien or question, mode="reecriture",
+                consignes=consignes, bus=BUS,
+            )
+            consignes = (
+                f"{consignes or 'Améliorer le contenu selon la configuration.'}\n\nApport du workflow {resultat_workflow.get('nom', d.workflow_id)} :\n"
+                f"{resultat_workflow.get('resultat', '')}"
+            )
+        except Exception as exc:
+            return JSONResponse({"erreur": f"Workflow de réécriture refusé : {str(exc)[:300]}"}, status_code=502)
     return await _lancer_mission(question, consignes, ancien, prenom)
 
 
